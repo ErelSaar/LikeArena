@@ -1,0 +1,313 @@
+// LikeArena module type definitions
+// All types mirror Arena's configuration fields exactly
+
+export type TimeUnit = 'Seconds' | 'Minutes' | 'Hours' | 'Days';
+
+export type DistributionType =
+  | 'Constant'
+  | 'EXPO'
+  | 'NORM'
+  | 'TRIA'
+  | 'UNIF'
+  | 'WEIB'
+  | 'ERLA'
+  | 'LOGN'
+  | 'BETA'
+  | 'GAMM'
+  | 'Expression'
+  | 'Schedule';
+
+export interface Distribution {
+  type: DistributionType;
+  // Constant
+  value?: number;
+  // EXPO
+  mean?: number;
+  // NORM
+  stdDev?: number;
+  // TRIA
+  min?: number;
+  mode?: number;
+  max?: number;
+  // UNIF: min + max
+  // WEIB
+  scale?: number;
+  shape?: number;
+  // ERLA
+  expMean?: number;
+  kValue?: number;
+  // LOGN
+  logMean?: number;
+  logStdDev?: number;
+  // BETA
+  alpha?: number;
+  beta?: number;
+  // GAMM: scale + shape
+  // Expression
+  expression?: string;
+  // Schedule name ref
+  scheduleName?: string;
+  // Units
+  units?: TimeUnit;
+}
+
+// ---- Flowchart Module Configs ----
+
+export interface CreateConfig {
+  name: string;
+  entityType: string;
+  timeBetweenArrivals: Distribution;
+  entitiesPerArrival: number | string;
+  maxArrivals: number; // -1 = Infinite
+  firstCreation: number;
+}
+
+export interface ProcessResourceEntry {
+  resourceName: string;
+  quantity: number | string;
+}
+
+export type ProcessAction =
+  | 'Delay'
+  | 'Seize Delay'
+  | 'Seize Delay Release'
+  | 'Delay Release';
+
+export type ProcessAllocation =
+  | 'Value Added'
+  | 'Non-Value Added'
+  | 'Transfer'
+  | 'Wait'
+  | 'Other';
+
+export interface ProcessConfig {
+  name: string;
+  type: 'Standard' | 'SubModel';
+  action: ProcessAction;
+  priority: string; // expression
+  resources: ProcessResourceEntry[];
+  delayType: DistributionType | 'None';
+  delay: Distribution;
+  units: TimeUnit;
+  allocation: ProcessAllocation;
+}
+
+export type DecideType =
+  | '2-Way by Chance'
+  | '2-Way by Condition'
+  | 'N-Way by Chance'
+  | 'N-Way by Condition';
+
+export interface DecideOutput {
+  label: string;
+  value: string; // probability or condition expression
+}
+
+export interface DecideConfig {
+  name: string;
+  type: DecideType;
+  percentTrue?: number; // 0-100 for 2-Way by Chance
+  condition?: string;   // expression for 2-Way by Condition
+  outputs?: DecideOutput[]; // N-way
+}
+
+export type BatchType = 'Permanent' | 'Temporary';
+export type BatchRule = 'Any Entity' | 'By Attribute';
+export type BatchSaveCriterion = 'Last' | 'First' | 'Product';
+
+export interface BatchConfig {
+  name: string;
+  type: BatchType;
+  batchSize: number | string;
+  rule: BatchRule;
+  attributeName?: string;
+  saveCriterion: BatchSaveCriterion;
+  representativeEntityType: string;
+}
+
+export type SeparateType = 'Split Existing Batch' | 'Duplicate Original';
+export type SeparateMemberAttributes = 'Take Specific Values' | 'Take Attribute Values from Original';
+
+export interface SeparateConfig {
+  name: string;
+  type: SeparateType;
+  numDuplicates?: number | string;
+  memberAttributes?: SeparateMemberAttributes;
+  percentCostToMembers?: number;
+}
+
+export type AssignType = 'Attribute' | 'Variable' | 'Entity Type' | 'Picture' | 'Other';
+
+export interface AssignEntry {
+  type: AssignType;
+  attributeName?: string;
+  variableName?: string;
+  value: string; // expression
+}
+
+export interface AssignConfig {
+  name: string;
+  assignments: AssignEntry[];
+}
+
+export type RecordType =
+  | 'Count'
+  | 'Time Interval'
+  | 'Time Between'
+  | 'Expression'
+  | 'Entity Statistics';
+
+export interface RecordConfig {
+  name: string;
+  type: RecordType;
+  value?: string; // expression or attribute name
+  counterName?: string;
+  tallyName?: string;
+  attribute?: string;
+  recordInto?: 'Tally' | 'Counter';
+}
+
+export type DisposeConfig = {
+  name: string;
+  recordEntityStatistics: boolean;
+};
+
+// ---- Data Module Configs ----
+
+export interface EntityData {
+  name: string;
+  picture: string;
+  initialPicture: string;
+  costPerHour?: number;
+  initialCostPerHour?: number;
+}
+
+export type QueueDiscipline = 'FIFO' | 'LIFO' | 'Lowest Attribute Value' | 'Highest Attribute Value' | 'Cyclical';
+
+export interface QueueData {
+  name: string;
+  type: QueueDiscipline;
+  attributeName?: string;
+  shared: boolean;
+}
+
+export type ResourceType = 'Fixed Capacity' | 'Based on Schedule' | 'Infinite Capacity';
+
+export interface ResourceData {
+  name: string;
+  type: ResourceType;
+  capacity: number;
+  scheduleName?: string;
+  costPerBusy: number;
+  costPerHour: number;
+  costPerUse: number;
+  stateSet?: string;
+  failuresAllowed?: boolean;
+}
+
+export interface VariableData {
+  name: string;
+  initialValue: number | string;
+  rows?: number;
+  columns?: number;
+}
+
+export type ScheduleType = 'Capacity' | 'Arrival' | 'Other';
+export type ScheduleTimeUnits = TimeUnit;
+
+export interface ScheduleEntry {
+  value: number;
+  duration: number;
+}
+
+export interface ScheduleData {
+  name: string;
+  type: ScheduleType;
+  timeUnits: ScheduleTimeUnits;
+  durations: ScheduleEntry[];
+}
+
+export type SetType = 'Resource' | 'Queue' | 'Entity' | 'Other';
+
+export interface SetMember {
+  name: string;
+}
+
+export interface SetData {
+  name: string;
+  type: SetType;
+  members: SetMember[];
+}
+
+// ---- Model-level types ----
+
+export type ModuleType =
+  | 'Create'
+  | 'Dispose'
+  | 'Process'
+  | 'Decide'
+  | 'Batch'
+  | 'Separate'
+  | 'Assign'
+  | 'Record';
+
+export type ModuleConfig =
+  | CreateConfig
+  | DisposeConfig
+  | ProcessConfig
+  | DecideConfig
+  | BatchConfig
+  | SeparateConfig
+  | AssignConfig
+  | RecordConfig;
+
+export interface ArenaNode {
+  id: string;
+  type: ModuleType;
+  position: { x: number; y: number };
+  config: ModuleConfig;
+  label?: string;
+}
+
+export interface ArenaEdge {
+  id: string;
+  source: string;
+  target: string;
+  sourceHandle: string;
+  targetHandle: string;
+  label?: string;
+}
+
+export interface RunSetup {
+  replications: number;
+  replicationLength: number;
+  timeUnit: TimeUnit;
+  warmupPeriod: number;
+  hoursPerDay: number;
+  terminateByCondition: boolean;
+  terminateCondition?: string;
+}
+
+export interface ModelMetadata {
+  title: string;
+  analyst: string;
+  description: string;
+}
+
+export interface DataModules {
+  entities: EntityData[];
+  queues: QueueData[];
+  resources: ResourceData[];
+  variables: VariableData[];
+  schedules: ScheduleData[];
+  sets: SetData[];
+}
+
+export interface ArenaModel {
+  version: string;
+  metadata: ModelMetadata;
+  runSetup: RunSetup;
+  nodes: ArenaNode[];
+  edges: ArenaEdge[];
+  dataModules: DataModules;
+}

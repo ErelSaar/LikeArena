@@ -1,0 +1,114 @@
+import { useState } from 'react';
+import DialogBase, { FieldRow, FieldInput, FieldSelect, SectionHeader } from './DialogBase';
+import type { DecideConfig, DecideOutput } from '../../modules/types';
+
+interface Props {
+  config: DecideConfig;
+  onSave: (config: DecideConfig) => void;
+  onClose: () => void;
+}
+
+export default function DecideDialog({ config, onSave, onClose }: Props) {
+  const [local, setLocal] = useState<DecideConfig>({
+    ...config,
+    outputs: config.outputs ? config.outputs.map(o => ({ ...o })) : [],
+  });
+
+  const handleOk = () => {
+    onSave(local);
+    onClose();
+  };
+
+  const typeOptions = [
+    { value: '2-Way by Chance' },
+    { value: '2-Way by Condition' },
+    { value: 'N-Way by Chance' },
+    { value: 'N-Way by Condition' },
+  ];
+
+  const is2Way = local.type.startsWith('2-Way');
+  const isChance = local.type.includes('by Chance');
+  const isNWay = local.type.startsWith('N-Way');
+
+  const addOutput = () => {
+    setLocal({ ...local, outputs: [...(local.outputs ?? []), { label: `Output ${(local.outputs?.length ?? 0) + 1}`, value: isChance ? '50' : '' }] });
+  };
+
+  const updateOutput = (i: number, o: DecideOutput) => {
+    const outputs = [...(local.outputs ?? [])];
+    outputs[i] = o;
+    setLocal({ ...local, outputs });
+  };
+
+  const removeOutput = (i: number) => {
+    setLocal({ ...local, outputs: (local.outputs ?? []).filter((_, idx) => idx !== i) });
+  };
+
+  return (
+    <DialogBase title={`Decide: ${local.name}`} onClose={onClose} onOk={handleOk} width={460}>
+      <FieldRow label="Name">
+        <FieldInput value={local.name} onChange={v => setLocal({ ...local, name: v })} />
+      </FieldRow>
+      <FieldRow label="Type">
+        <FieldSelect
+          value={local.type}
+          onChange={v => setLocal({ ...local, type: v as DecideConfig['type'] })}
+          options={typeOptions}
+          width={200}
+        />
+      </FieldRow>
+
+      {is2Way && isChance && (
+        <>
+          <SectionHeader title="2-Way by Chance" />
+          <FieldRow label="Percent True">
+            <FieldInput
+              value={local.percentTrue ?? 50}
+              onChange={v => setLocal({ ...local, percentTrue: Math.min(100, Math.max(0, Number(v))) })}
+              width={60}
+            />
+            <span style={{ fontSize: 11, marginLeft: 4 }}>% → True; {100 - (local.percentTrue ?? 50)}% → False</span>
+          </FieldRow>
+        </>
+      )}
+
+      {is2Way && !isChance && (
+        <>
+          <SectionHeader title="2-Way by Condition" />
+          <FieldRow label="Condition (True if)">
+            <FieldInput
+              value={local.condition ?? ''}
+              onChange={v => setLocal({ ...local, condition: v })}
+              width={200}
+            />
+          </FieldRow>
+          <div style={{ marginLeft: 126, fontSize: 10, color: '#666' }}>
+            e.g., NQ(Process 1.Queue) &gt; 5
+          </div>
+        </>
+      )}
+
+      {isNWay && (
+        <>
+          <SectionHeader title={`N-Way ${isChance ? 'by Chance' : 'by Condition'} Outputs`} />
+          <div style={{ marginLeft: 10 }}>
+            {(local.outputs ?? []).map((o, i) => (
+              <div key={i} style={{ display: 'flex', gap: 4, alignItems: 'center', marginBottom: 2 }}>
+                <span style={{ fontSize: 11, minWidth: 20 }}>{i + 1}.</span>
+                <FieldInput value={o.label} onChange={v => updateOutput(i, { ...o, label: v })} width={100} />
+                <FieldInput
+                  value={o.value}
+                  onChange={v => updateOutput(i, { ...o, value: v })}
+                  width={100}
+                />
+                <span style={{ fontSize: 10, color: '#666' }}>{isChance ? '%' : 'condition'}</span>
+                <button className="dialog-btn" onClick={() => removeOutput(i)} style={{ padding: '0 6px', fontSize: 10 }}>✕</button>
+              </div>
+            ))}
+            <button className="dialog-btn" onClick={addOutput} style={{ marginTop: 2, fontSize: 10 }}>+ Add Output</button>
+          </div>
+        </>
+      )}
+    </DialogBase>
+  );
+}
