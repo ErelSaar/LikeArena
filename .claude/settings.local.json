@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm create:*)",
+      "Bash(npm install:*)",
+      "Bash(npx tsc:*)",
+      "Bash(python3 -m venv .venv)",
+      "Bash(.venv/bin/pip install:*)",
+      "Bash(.venv/bin/python -m pytest tests/ -v)",
+      "Bash(npm run:*)",
+      "Bash(node -e \"const pkg = require\\(''./node_modules/@xyflow/react/package.json''\\); console.log\\(pkg.version\\);\")",
+      "Bash(node -e \"const types = Object.keys\\(require\\(''./node_modules/@xyflow/react/dist/index.cjs''\\)\\).filter\\(k => k.includes\\(''Changeset''\\)\\); console.log\\(types\\);\")",
+      "Bash(.venv/bin/python -m pytest tests/ -q)"
+    ]
+  }
+}
