@@ -82,6 +82,7 @@ const SHEETS: Record<SpreadsheetTab, SheetDef> = {
       { key: 'rows', label: 'Rows', width: 60, kind: 'int', min: 1 },
       { key: 'columns', label: 'Columns', width: 60, kind: 'int', min: 1 },
       { key: 'initialValue', label: 'Initial Values', width: 120, kind: 'numberOrExpr' },
+      { key: 'reportStatistics', label: 'Report Statistics', width: 70, kind: 'checkbox' },
     ],
     newRow: name => ({ name, initialValue: 0 }),
   },

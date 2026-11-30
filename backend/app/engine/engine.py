@@ -1,605 +1,877 @@
 """
-LikeArena Discrete-Event Simulation Engine.
-Implements Arena Basic Process module semantics using SimPy.
+LikeArena discrete-event simulation engine (SimPy).
 
-Supported modules: Create, Dispose, Process, Decide, Batch, Separate, Assign, Record
+Implements the Arena Basic Process modules on a model compiled by
+``model.compile_model``. Arena semantics that this engine follows:
+
+* Every Process that seizes has its own queue "<Process>.Queue", ranked by the
+  matching Queue data module (FIFO, LIFO, Lowest/Highest Attribute Value).
+* A seize requests all listed resources at once and waits until every one has
+  enough free units (Quantity). When a resource is freed, waiting heads of all
+  queues are considered by Process priority (High(1) first), then by how long
+  they have waited. Within one queue only the head can seize.
+* Resources are held by the entity until released, also across modules
+  ("Seize Delay" ... "Delay Release").
+* Capacity can be fixed, infinite, or follow a Capacity schedule. When a
+  schedule lowers capacity, busy units finish their work first (Arena's
+  "Ignore" rule).
+* Statistics are cleared at the end of the warm-up period.
 """
 from __future__ import annotations
-import simpy
+
+import math
+import time
+from typing import Any, Generator, Optional
+
 import numpy as np
-from typing import Any, Optional
-from dataclasses import dataclass, field
+import simpy
 
-from .distributions import DistributionSampler, time_unit_factor
-from .statistics import (
-    EntityStatCollector, ResourceStatCollector, QueueStatCollector,
-    CounterStat, TallyStat
-)
+from .expressions import CompiledExpression, ExpressionError
+from .model import CompiledModel, NodeSpec, QueueSpec, ResourceSpec, ScheduleSpec
+from .statistics import Counter, Tally, TimePersistent
+
+MAX_EVENTS_LOGGED = 20_000
+MAX_TALLY_OBSERVATIONS = 100_000
+DEFAULT_MAX_STEPS = 20_000_000
 
 
-@dataclass
+class SimulationError(Exception):
+    """A modelling error found while running (e.g. releasing a resource that is not held)."""
+
+    def __init__(self, message: str, module_id: Optional[str] = None):
+        super().__init__(message)
+        self.module_id = module_id
+
+
+class SimulationLimitError(SimulationError):
+    """The run exceeded the allowed computing time or number of events."""
+
+
+# ---------------------------------------------------------------------------
+# Runtime objects
+# ---------------------------------------------------------------------------
+
 class Entity:
-    """Represents an entity moving through the model."""
-    entity_id: str
-    entity_type: str
-    create_time: float
-    attributes: dict[str, float] = field(default_factory=dict)
-    va_time: float = 0.0
-    nva_time: float = 0.0
-    wait_time: float = 0.0
-    transfer_time: float = 0.0
-    # For batch/separate
-    batch_members: list['Entity'] = field(default_factory=list)
-    is_representative: bool = True
+    __slots__ = ('serial', 'type', 'create_time', 'attrs', 'picture', 'va', 'nva', 'wait',
+                 'transfer', 'other', 'held', 'members')
+
+    def __init__(self, serial: int, etype: str, create_time: float):
+        self.serial = serial
+        self.type = etype
+        self.create_time = create_time
+        self.attrs: dict[str, float] = {}
+        self.picture = ''
+        self.va = self.nva = self.wait = self.transfer = self.other = 0.0
+        self.held: dict[str, float] = {}
+        self.members: Optional[list['Entity']] = None
+
+    def times(self) -> tuple[float, float, float, float, float]:
+        return self.va, self.nva, self.wait, self.transfer, self.other
+
+    def add_time(self, allocation: str, dt: float) -> None:
+        if allocation == 'Value Added':
+            self.va += dt
+        elif allocation == 'Non-Value Added':
+            self.nva += dt
+        elif allocation == 'Transfer':
+            self.transfer += dt
+        elif allocation == 'Wait':
+            self.wait += dt
+        else:
+            self.other += dt
+
+
+class Waiter:
+    __slots__ = ('entity', 'needs', 'event', 'enter_time', 'seq', 'priority', 'queue', 'group')
+
+    def __init__(self, entity: Entity, needs: list[tuple['ResourceState', float]], event: Optional[simpy.Event],
+                 enter_time: float, seq: int, priority: float, queue: 'QueueState', group: Any = None):
+        self.entity = entity
+        self.needs = needs
+        self.event = event
+        self.enter_time = enter_time
+        self.seq = seq
+        self.priority = priority
+        self.queue = queue
+        self.group = group
+
+
+class QueueState:
+    def __init__(self, spec: QueueSpec, now: float):
+        self.spec = spec
+        self.items: list[Waiter] = []
+        self.length = TimePersistent(now, 0)
+        self.waiting = Tally()
+
+    def add(self, w: Waiter, now: float) -> None:
+        self.items.append(w)
+        self.length.update(now, len(self.items))
+
+    def remove(self, w: Waiter, now: float) -> float:
+        self.items.remove(w)
+        self.length.update(now, len(self.items))
+        waited = now - w.enter_time
+        self.waiting.record(waited)
+        return waited
+
+    def head(self, attr_of: Any) -> Optional[Waiter]:
+        if not self.items:
+            return None
+        d = self.spec.discipline
+        if d == 'LIFO':
+            return self.items[-1]
+        if d in ('Lowest Attribute Value', 'Highest Attribute Value') and self.spec.attribute:
+            sign = 1.0 if d.startswith('Lowest') else -1.0
+            return min(self.items, key=lambda w: (sign * attr_of(w.entity, self.spec.attribute), w.seq))
+        return self.items[0]
+
+
+class ResourceState:
+    def __init__(self, spec: ResourceSpec, now: float):
+        self.spec = spec
+        self.capacity = spec.capacity
+        self.busy = 0.0
+        self.tp_busy = TimePersistent(now, 0)
+        self.tp_sched = TimePersistent(now, 0 if math.isinf(self.capacity) else self.capacity)
+        self.tp_util = TimePersistent(now, 0)
+        self.seized = Counter()
+        self.queues: list[QueueState] = []
+
+    def free(self) -> float:
+        return self.capacity - self.busy
+
+    def _util(self) -> float:
+        if math.isinf(self.capacity):
+            return 0.0
+        if self.capacity <= 0:
+            return 1.0 if self.busy > 0 else 0.0
+        return self.busy / self.capacity
+
+    def change_busy(self, now: float, delta: float) -> None:
+        self.busy += delta
+        self.tp_busy.update(now, self.busy)
+        self.tp_util.update(now, self._util())
+
+    def set_capacity(self, now: float, cap: float) -> None:
+        self.capacity = cap
+        self.tp_sched.update(now, cap)
+        self.tp_util.update(now, self._util())
+
+
+class ProcessStats:
+    def __init__(self) -> None:
+        self.va, self.nva, self.wait, self.transfer, self.other, self.total = (Tally() for _ in range(6))
+        self.number_in = Counter()
+        self.number_out = Counter()
+
+    def clear(self) -> None:
+        for t in (self.va, self.nva, self.wait, self.transfer, self.other, self.total):
+            t.clear()
+        self.number_in.clear()
+        self.number_out.clear()
+
+
+class EntityTypeStats:
+    def __init__(self, now: float) -> None:
+        self.va, self.nva, self.wait, self.transfer, self.other, self.total = (Tally() for _ in range(6))
+        self.number_in = Counter()
+        self.number_out = Counter()
+        self.wip = TimePersistent(now, 0)
+
+    def clear(self, now: float) -> None:
+        for t in (self.va, self.nva, self.wait, self.transfer, self.other, self.total):
+            t.clear()
+        self.number_in.clear()
+        self.number_out.clear()
+        self.wip.clear(now)
+
+    def record_times(self, e: Entity, now: float) -> None:
+        self.va.record(e.va)
+        self.nva.record(e.nva)
+        self.wait.record(e.wait)
+        self.transfer.record(e.transfer)
+        self.other.record(e.other)
+        self.total.record(now - e.create_time)
+
+
+def _tally_mean(t: Tally) -> Optional[float]:
+    return t.mean() if t.n else None
+
+
+# ---------------------------------------------------------------------------
+# One replication
+# ---------------------------------------------------------------------------
+
+class Replication:
+    """Runs one replication. Also the EvalContext for compiled expressions."""
+
+    def __init__(self, cm: CompiledModel, rng: np.random.Generator, index: int,
+                 log_events: bool = False, deadline: Optional[float] = None,
+                 max_steps: int = DEFAULT_MAX_STEPS):
+        self.cm = cm
+        self.rng = rng
+        self.index = index
+        self.env = simpy.Environment()
+        self.deadline = deadline
+        self.max_steps = max_steps
+        self.log_events = log_events
+        self.events: list[dict[str, Any]] = []
+        self.events_truncated = False
+        self.warnings: set[str] = set()
+        self.serial = 0
+        self.seq = 0
+        self.stop_time: Optional[float] = None
+
+        now = 0.0
+        self.resources = {k: ResourceState(r, now) for k, r in cm.resources.items()}
+        self.queues = {k: QueueState(q, now) for k, q in cm.queues.items()}
+        for node in cm.nodes.values():
+            if node.type == 'Process' and node.c.get('seize'):
+                q = self.queues[node.c['queue'].key]
+                for rspec, _ in node.c['resources']:
+                    if q not in self.resources[rspec.key].queues:
+                        self.resources[rspec.key].queues.append(q)
+        self.entity_stats: dict[str, EntityTypeStats] = {}
+        for t in cm.entity_types:
+            self._etype(t)
+        self.process_stats = {n.id: ProcessStats() for n in cm.nodes.values() if n.type == 'Process'}
+        self.counters: dict[str, Counter] = {}
+        self.tallies: dict[str, Tally] = {}
+        self.last_arrival: dict[str, float] = {}
+        for n in cm.nodes.values():
+            if n.type == 'Record':
+                if n.c['rtype'] == 'Count':
+                    self.counters.setdefault(n.c['counter'].lower(), Counter())
+                elif 'tally' in n.c:
+                    self.tallies.setdefault(n.c['tally'].lower(), Tally())
+        self.counter_names = {n.c['counter'].lower(): n.c['counter'] for n in cm.nodes.values()
+                              if n.type == 'Record' and n.c['rtype'] == 'Count'}
+        self.tally_names = {n.c['tally'].lower(): n.c['tally'] for n in cm.nodes.values()
+                            if n.type == 'Record' and 'tally' in n.c}
+        self.variables: dict[str, Any] = {}
+        self.variable_stats: dict[str, TimePersistent] = {}
+        self.variable_freq: dict[str, dict[float, float]] = {}
+        for k, v in cm.variables.items():
+            if v.rows and v.cols:
+                self.variables[k] = [v.initial[r * v.cols:(r + 1) * v.cols] for r in range(v.rows)]
+            elif v.rows:
+                self.variables[k] = list(v.initial)
+            else:
+                self.variables[k] = v.initial[0]
+                if v.report:
+                    self.variable_stats[k] = TimePersistent(0.0, v.initial[0])
+                    self.variable_freq[k] = {}
+        self.tally_obs: dict[str, list[float]] = {}
+        self.batches: dict[str, dict[Any, list[Waiter]]] = {}
+
+    # ----- EvalContext ---------------------------------------------------------
+    def now(self) -> float:
+        return self.env.now
+
+    def variable(self, name: str, indices: tuple[int, ...]) -> float:
+        if name not in self.variables:
+            raise ExpressionError(f"Unknown variable '{name}'")
+        v = self.variables[name]
+        try:
+            for i in indices:
+                if i < 1:
+                    raise IndexError
+                v = v[i - 1]
+        except (IndexError, TypeError):
+            raise ExpressionError(f"Index {indices} is out of range for variable '{self.cm.variables[name].name}'") from None
+        return float(v)
+
+    def attribute(self, entity: Optional[Entity], name: str) -> float:
+        if entity is None:
+            raise ExpressionError(f"Attribute '{name}' is used where there is no entity")
+        return entity.attrs.get(name, 0.0)
+
+    def entity_value(self, entity: Optional[Entity], name: str) -> float:
+        if entity is None:
+            raise ExpressionError(f"'{name}' is used where there is no entity")
+        if name == 'entity.createtime':
+            return entity.create_time
+        return float(entity.serial)
+
+    def ref(self, func: str, name: str) -> float:
+        if func == 'nq':
+            q = self.queues.get(name)
+            return float(len(q.items)) if q else 0.0
+        if func in ('nr', 'mr'):
+            r = self.resources.get(name)
+            if r is None:
+                raise ExpressionError(f"There is no resource named '{name}'")
+            return r.busy if func == 'nr' else r.capacity
+        c = self.counters.get(name)
+        return c.value if c else 0.0
+
+    def _attr_for_rank(self, entity: Entity, attr: str) -> float:
+        return entity.attrs.get(attr, 0.0)
+
+    # ----- helpers ---------------------------------------------------------------
+    def _etype(self, name: str) -> EntityTypeStats:
+        key = name
+        if key not in self.entity_stats:
+            self.entity_stats[key] = EntityTypeStats(self.env.now)
+        return self.entity_stats[key]
+
+    def _log(self, entity: Entity, action: str, module_id: str, **data: Any) -> None:
+        if not self.log_events:
+            return
+        if len(self.events) >= MAX_EVENTS_LOGGED:
+            self.events_truncated = True
+            return
+        ev = {'time': round(self.env.now, 9), 'entityId': f'e{entity.serial}', 'action': action, 'moduleId': module_id}
+        if data:
+            ev['data'] = data
+        self.events.append(ev)
+
+    def _eval(self, expr: CompiledExpression, entity: Optional[Entity], node: Optional[NodeSpec], what: str) -> float:
+        try:
+            v = expr(self, entity)
+        except ExpressionError as e:
+            where = f"'{node.name}': " if node else 'Run Setup: '
+            raise SimulationError(f'{where}{what}: {e}', node.id if node else None) from None
+        if math.isnan(v):
+            where = f"'{node.name}': " if node else ''
+            raise SimulationError(f'{where}{what} evaluated to an undefined number', node.id if node else None)
+        return v
+
+    def _new_entity(self, etype: str, count_in: bool = True) -> Entity:
+        self.serial += 1
+        e = Entity(self.serial, etype, self.env.now)
+        st = self._etype(etype)
+        if count_in:
+            st.number_in.add()
+        st.wip.add(self.env.now, 1)
+        return e
+
+    def _leave_wip(self, e: Entity) -> None:
+        self._etype(e.type).wip.add(self.env.now, -1)
+
+    def _next(self, node: NodeSpec, handle: str) -> str:
+        return node.exits[handle]   # presence is guaranteed by compile_model
+
+    def _set_scalar(self, key: str, value: float) -> None:
+        tp = self.variable_stats.get(key)
+        if tp is not None:
+            now = self.env.now
+            freq = self.variable_freq[key]
+            if now > tp.last_time:
+                freq[tp.value] = freq.get(tp.value, 0.0) + (now - tp.last_time)
+            tp.update(now, value)
+        self.variables[key] = value
+
+    def _record_tally(self, key: str, value: float) -> None:
+        self.tallies[key].record(value)
+        obs = self.tally_obs.setdefault(key, [])
+        if len(obs) < MAX_TALLY_OBSERVATIONS:
+            obs.append(value)
+
+    # ----- statistics reset at warm-up ------------------------------------------
+    def _warmup(self) -> Generator:
+        yield self.env.timeout(self.cm.run.warmup)
+        now = self.env.now
+        for st in self.entity_stats.values():
+            st.clear(now)
+        for ps in self.process_stats.values():
+            ps.clear()
+        for q in self.queues.values():
+            q.length.clear(now)
+            q.waiting.clear()
+        for r in self.resources.values():
+            r.tp_busy.clear(now)
+            r.tp_sched.clear(now)
+            r.tp_util.clear(now)
+            r.seized.clear()
+        for c in self.counters.values():
+            c.clear()
+        for t in self.tallies.values():
+            t.clear()
+        self.tally_obs.clear()
+        for k, tp in self.variable_stats.items():
+            tp.clear(now)
+            self.variable_freq[k] = {}
+
+    # ----- resources ---------------------------------------------------------------
+    def _try_allocate(self) -> None:
+        """Serve waiting entities whose resources are all available (see module docstring)."""
+        while True:
+            heads = []
+            for q in self.queues.values():
+                h = q.head(self._attr_for_rank)
+                if h is not None and h.needs:
+                    heads.append(h)
+            heads.sort(key=lambda w: (w.priority, w.enter_time, w.seq))
+            for w in heads:
+                if all(r.free() >= qty - 1e-12 for r, qty in w.needs):
+                    now = self.env.now
+                    waited = w.queue.remove(w, now)
+                    w.entity.wait += waited
+                    for r, qty in w.needs:
+                        r.change_busy(now, qty)
+                        r.seized.add()
+                        w.entity.held[r.spec.key] = w.entity.held.get(r.spec.key, 0.0) + qty
+                    w.event.succeed(waited)
+                    break
+            else:
+                return
+
+    def _release(self, entity: Entity, res: ResourceState, qty: float, node: NodeSpec) -> None:
+        held = entity.held.get(res.spec.key, 0.0)
+        if held < qty - 1e-12:
+            raise SimulationError(
+                f"'{node.name}': the entity releases {qty:g} unit(s) of '{res.spec.name}' but holds {held:g}. "
+                f"Seize it earlier (e.g. with a 'Seize Delay' process).", node.id)
+        entity.held[res.spec.key] = held - qty
+        if entity.held[res.spec.key] <= 1e-12:
+            del entity.held[res.spec.key]
+        res.change_busy(self.env.now, -qty)
+        self._try_allocate()
+
+    def _schedule_capacity(self, res: ResourceState, sch: ScheduleSpec) -> Generator:
+        while True:
+            value, next_change = sch.value_at(self.env.now)
+            res.set_capacity(self.env.now, value)
+            self._try_allocate()
+            yield self.env.timeout(max(0.0, next_change - self.env.now))
+
+    # ----- Create --------------------------------------------------------------------
+    def _schedule_iat(self, sch: ScheduleSpec) -> float:
+        """Time to next arrival for a nonstationary Poisson process whose rate
+        (arrivals per hour, Arena convention) follows the schedule."""
+        from .distributions import time_unit_factor
+        per_base = time_unit_factor(self.cm.run.base_unit, 'Hours', self.cm.run.hours_per_day)
+        t = self.env.now
+        horizon = t + 1000 * sch.cycle
+        while t < horizon:
+            rate_per_hour, change = sch.value_at(t)
+            rate = rate_per_hour * per_base
+            if rate > 0:
+                gap = float(self.rng.exponential(1.0 / rate))
+                if t + gap < change:
+                    return t + gap - self.env.now
+            t = change
+        return math.inf
+
+    def _create(self, node: NodeSpec) -> Generator:
+        c = node.c
+        env = self.env
+        if c['first'] > 0:
+            yield env.timeout(c['first'])
+        created = 0
+        target = self._next(node, 'out')
+        while created < c['max_arrivals']:
+            n_raw = self._eval(c['per_arrival'], None, node, 'Entities per Arrival')
+            if n_raw < 0 or n_raw != int(n_raw):
+                raise SimulationError(f"'{node.name}': Entities per Arrival must be a whole number >= 0 (got {n_raw:g}).", node.id)
+            n = int(min(n_raw, c['max_arrivals'] - created))
+            for _ in range(n):
+                e = self._new_entity(c['entity_type'])
+                self._log(e, 'create', node.id)
+                env.process(self._flow(e, target))
+            created += n
+            if created >= c['max_arrivals']:
+                return
+            if c['tba'].kind == 'Schedule':
+                gap = self._schedule_iat(c['schedule'])
+                if math.isinf(gap):
+                    return
+            else:
+                gap = self._eval_dist(c['tba'], None, node, 'Time Between Arrivals') * c['tba_factor']
+            yield env.timeout(gap)
+
+    def _eval_dist(self, d: Any, entity: Optional[Entity], node: NodeSpec, what: str) -> float:
+        try:
+            v = d.sample(self, entity)
+        except ExpressionError as e:
+            raise SimulationError(f"'{node.name}': {what}: {e}", node.id) from None
+        if math.isnan(v):
+            raise SimulationError(f"'{node.name}': {what} is undefined", node.id)
+        if v < 0:
+            self.warnings.add(f"'{node.name}': {what} sampled a negative value; 0 was used.")
+            v = 0.0
+        return v
+
+    # ----- entity flow ------------------------------------------------------------------
+    def _flow(self, entity: Entity, node_id: Optional[str]) -> Generator:
+        """Moves one entity from module to module until it is disposed or absorbed."""
+        terminate = self.cm.run.terminate
+        while node_id is not None and entity is not None:
+            node = self.cm.nodes[node_id]
+            if node.type == 'Process':
+                node_id = yield from self._process(entity, node)
+            else:
+                entity, node_id = self._instant(entity, node)
+            if terminate is not None and self.stop_time is None and self._eval(terminate, None, None, 'terminating condition') != 0:
+                self.stop_time = self.env.now
+
+    def _instant(self, e: Entity, node: NodeSpec) -> tuple[Optional[Entity], Optional[str]]:
+        t = node.type
+        c = node.c
+        if t == 'Dispose':
+            self._log(e, 'dispose', node.id)
+            st = self._etype(e.type)
+            st.number_out.add()
+            if c['record']:
+                st.record_times(e, self.env.now)
+            self._leave_wip(e)
+            if e.held:
+                names = ', '.join(self.cm.resources[k].name for k in e.held)
+                raise SimulationError(f"'{node.name}': an entity was disposed while still holding {names}. "
+                                      f"Release resources before disposing.", node.id)
+            return None, None
+        if t == 'Decide':
+            return e, self._decide(e, node)
+        if t == 'Assign':
+            self._assign(e, node)
+            return e, self._next(node, 'out')
+        if t == 'Record':
+            self._record(e, node)
+            return e, self._next(node, 'out')
+        if t == 'Batch':
+            return self._batch(e, node)
+        if t == 'Separate':
+            return self._separate(e, node)
+        if t == 'Create':
+            raise SimulationError(f"'{node.name}': entities cannot enter a Create module.", node.id)
+        raise SimulationError(f"Module type '{t}' is not supported.", node.id)
+
+    # ----- Process ---------------------------------------------------------------------
+    def _process(self, e: Entity, node: NodeSpec) -> Generator:
+        c = node.c
+        env = self.env
+        ps = self.process_stats[node.id]
+        ps.number_in.add()
+        self._log(e, 'enter', node.id)
+        waited = 0.0
+        needs: list[tuple[ResourceState, float]] = []
+        for rspec, qexpr in c['resources']:
+            qty = self._eval(qexpr, e, node, f"quantity of '{rspec.name}'")
+            if qty <= 0 or qty != int(qty):
+                raise SimulationError(f"'{node.name}': quantity of '{rspec.name}' must be a whole number >= 1 (got {qty:g}).", node.id)
+            needs.append((self.resources[rspec.key], qty))
+
+        if c['seize']:
+            for r, qty in needs:
+                if not math.isinf(r.capacity) and r.spec.schedule is None and qty > r.capacity:
+                    raise SimulationError(f"'{node.name}': needs {qty:g} unit(s) of '{r.spec.name}', which has capacity {r.capacity:g}.", node.id)
+            prio = self._eval(c['priority'], e, node, 'Priority')
+            q = self.queues[c['queue'].key]
+            self.seq += 1
+            w = Waiter(e, needs, env.event(), env.now, self.seq, prio, q)
+            q.add(w, env.now)
+            self._log(e, 'queue', node.id)
+            self._try_allocate()
+            waited = yield w.event
+            self._log(e, 'seize', node.id)
+
+        delay = 0.0
+        if c['delay_enabled']:
+            delay = self._eval_dist(c['delay'], e, node, 'Delay') * c['delay_factor']
+            if delay > 0:
+                self._log(e, 'delay', node.id, duration=delay)
+                yield env.timeout(delay)
+            e.add_time(c['allocation'], delay)
+
+        if c['release']:
+            for r, qty in needs:
+                self._release(e, r, qty, node)
+            self._log(e, 'release', node.id)
+
+        alloc = c['allocation']
+        ps.va.record(delay if alloc == 'Value Added' else 0.0)
+        ps.nva.record(delay if alloc == 'Non-Value Added' else 0.0)
+        ps.transfer.record(delay if alloc == 'Transfer' else 0.0)
+        ps.other.record(delay if alloc == 'Other' else 0.0)
+        ps.wait.record(waited + (delay if alloc == 'Wait' else 0.0))
+        ps.total.record(waited + delay)
+        ps.number_out.add()
+        return self._next(node, 'out')
+
+    # ----- Decide ------------------------------------------------------------------------
+    def _decide(self, e: Entity, node: NodeSpec) -> str:
+        c = node.c
+        dtype = c['dtype']
+        if dtype == '2-Way by Chance':
+            handle = 'true' if self.rng.random() < c['p'] else 'false'
+        elif dtype == '2-Way by Condition':
+            handle = 'true' if self._eval(c['cond'], e, node, 'Condition') != 0 else 'false'
+        elif dtype == 'N-Way by Chance':
+            r = self.rng.random()
+            acc = 0.0
+            handle = 'else'
+            for i, p in enumerate(c['probs']):
+                acc += p
+                if r < acc:
+                    handle = f'cond{i}'
+                    break
+        else:
+            handle = 'else'
+            for i, cond in enumerate(c['conds']):
+                if self._eval(cond, e, node, f'condition {i + 1}') != 0:
+                    handle = f'cond{i}'
+                    break
+        self._log(e, 'decide', node.id, exit=handle)
+        return self._next(node, handle)
+
+    # ----- Assign ------------------------------------------------------------------------
+    def _assign(self, e: Entity, node: NodeSpec) -> None:
+        for kind, key, indices, value in node.c['items']:
+            if kind == 'attribute':
+                e.attrs[key] = self._eval(value, e, node, f"value for attribute '{key}'")
+            elif kind == 'variable':
+                v = self._eval(value, e, node, f"value for variable '{key}'")
+                idx = [int(self._eval(i, e, node, 'index')) for i in indices]
+                if not idx:
+                    self._set_scalar(key, v)
+                else:
+                    try:
+                        if min(idx) < 1:
+                            raise IndexError
+                        if len(idx) == 1:
+                            self.variables[key][idx[0] - 1] = v
+                        else:
+                            self.variables[key][idx[0] - 1][idx[1] - 1] = v
+                    except IndexError:
+                        raise SimulationError(f"'{node.name}': index {tuple(idx)} is out of range for variable '{self.cm.variables[key].name}'.", node.id) from None
+            elif kind == 'entity_type':
+                if key != e.type:
+                    self._leave_wip(e)
+                    e.type = key
+                    self._etype(key).wip.add(self.env.now, 1)
+            elif kind == 'picture':
+                e.picture = key
+        self._log(e, 'assign', node.id)
+
+    # ----- Record ------------------------------------------------------------------------
+    def _record(self, e: Entity, node: NodeSpec) -> None:
+        c = node.c
+        rtype = c['rtype']
+        now = self.env.now
+        if rtype == 'Count':
+            self.counters[c['counter'].lower()].add(self._eval(c['value'], e, node, 'Value'))
+        elif rtype == 'Time Interval':
+            self._record_tally(c['tally'].lower(), now - e.attrs.get(c['attr'], 0.0))
+        elif rtype == 'Time Between':
+            last = self.last_arrival.get(node.id)
+            if last is not None:
+                self._record_tally(c['tally'].lower(), now - last)
+            self.last_arrival[node.id] = now
+        elif rtype == 'Expression':
+            self._record_tally(c['tally'].lower(), self._eval(c['value'], e, node, 'Value'))
+        else:  # Entity Statistics
+            self._etype(e.type).record_times(e, now)
+        self._log(e, 'record', node.id)
+
+    # ----- Batch -------------------------------------------------------------------------
+    def _batch(self, e: Entity, node: NodeSpec) -> tuple[Optional[Entity], Optional[str]]:
+        c = node.c
+        now = self.env.now
+        size = self._eval(c['size'], e, node, 'Batch Size')
+        if size < 1 or size != int(size):
+            raise SimulationError(f"'{node.name}': Batch Size must be a whole number >= 1 (got {size:g}).", node.id)
+        size = int(size)
+        group = e.attrs.get(c['by_attr'], 0.0) if c['by_attr'] else None
+        q = self.queues[c['queue'].key]
+        groups = self.batches.setdefault(node.id, {})
+        waiting = groups.setdefault(group, [])
+        self.seq += 1
+        w = Waiter(e, [], None, now, self.seq, 0.0, q, group)
+        waiting.append(w)
+        q.add(w, now)
+        self._log(e, 'batch_wait', node.id)
+        if len(waiting) < size:
+            return None, None   # waits in the batch queue; the batch continues with the last arrival
+
+        members_w = waiting[:size]
+        del waiting[:size]
+        members: list[Entity] = []
+        for mw in members_w:
+            mw.entity.wait += q.remove(mw, now)
+            members.append(mw.entity)
+            self._leave_wip(mw.entity)
+            if mw.entity.held:
+                raise SimulationError(f"'{node.name}': an entity holding a resource cannot be batched.", node.id)
+
+        crit = c['criterion']
+        source = members[0] if crit == 'First' else members[-1]
+        rep = self._new_entity(c['rep_type'] or source.type, count_in=False)
+        rep.create_time = source.create_time
+        rep.picture = source.picture
+        if c['temporary']:
+            rep.attrs = dict(source.attrs)
+            rep.members = members
+        else:
+            rep.va, rep.nva, rep.wait, rep.transfer, rep.other = source.times()
+            rep.attrs = dict(source.attrs)
+        if crit in ('Sum', 'Product'):
+            keys = set().union(*(m.attrs.keys() for m in members))
+            for k in keys:
+                vals = [m.attrs.get(k, 0.0) for m in members]
+                rep.attrs[k] = float(sum(vals)) if crit == 'Sum' else float(math.prod(vals))
+        self._log(rep, 'batch', node.id, members=[f'e{m.serial}' for m in members])
+        return rep, self._next(node, 'out')
+
+    # ----- Separate ----------------------------------------------------------------------
+    def _separate(self, e: Entity, node: NodeSpec) -> tuple[Optional[Entity], Optional[str]]:
+        c = node.c
+        if c['split']:
+            if not e.members:
+                return e, self._next(node, 'original')   # not a temporary batch: passes through
+            self._leave_wip(e)
+            target = self._next(node, 'original')
+            for m in e.members:
+                m.va += e.va
+                m.nva += e.nva
+                m.wait += e.wait
+                m.transfer += e.transfer
+                m.other += e.other
+                if not c['retain']:
+                    m.attrs = dict(e.attrs)
+                self._etype(m.type).wip.add(self.env.now, 1)
+                self._log(m, 'split', node.id)
+                self.env.process(self._flow(m, target))
+            if e.held:
+                raise SimulationError(f"'{node.name}': a batch holding a resource cannot be split.", node.id)
+            return None, None
+
+        n = self._eval(c['dups'], e, node, '# of Duplicates')
+        if n < 0 or n != int(n):
+            raise SimulationError(f"'{node.name}': # of Duplicates must be a whole number >= 0 (got {n:g}).", node.id)
+        dup_target = self._next(node, 'duplicate')
+        for _ in range(int(n)):
+            d = self._new_entity(e.type)
+            d.create_time = e.create_time
+            d.attrs = dict(e.attrs)
+            d.picture = e.picture
+            d.va, d.nva, d.wait, d.transfer, d.other = e.times()
+            self._log(d, 'duplicate', node.id, original=f'e{e.serial}')
+            self.env.process(self._flow(d, dup_target))
+        return e, self._next(node, 'original')
+
+    # ----- run --------------------------------------------------------------------------
+    def run(self) -> dict[str, Any]:
+        env = self.env
+        cm = self.cm
+        for r in self.resources.values():
+            if r.spec.schedule is not None:
+                env.process(self._schedule_capacity(r, r.spec.schedule))
+        if cm.run.warmup > 0:
+            env.process(self._warmup())
+        for node in cm.nodes.values():
+            if node.type == 'Create':
+                env.process(self._create(node))
+
+        end = cm.run.length
+        steps = 0
+        while True:
+            if self.stop_time is not None:
+                break
+            nxt = env.peek()
+            if nxt == math.inf or nxt > end:
+                break
+            try:
+                env.step()
+            except SimulationError as e:
+                # SimPy re-creates exceptions raised inside processes from their
+                # args only; the original (with module_id) is the __cause__.
+                original = e.__cause__ if isinstance(e.__cause__, SimulationError) else e
+                raise original from None
+            steps += 1
+            if steps % 2000 == 0:
+                if self.deadline is not None and time.monotonic() > self.deadline:
+                    raise SimulationLimitError(
+                        'The run took too long and was stopped. Reduce the replication length or the number of replications.')
+                if steps >= self.max_steps:
+                    raise SimulationLimitError(
+                        f'The run exceeded {self.max_steps:,} events and was stopped. Reduce the replication length.')
+        if self.stop_time is not None:
+            end_time = self.stop_time
+        elif math.isinf(end):
+            end_time = env.now
+        else:
+            end_time = end
+        return self._results(end_time)
+
+    def _results(self, t: float) -> dict[str, Any]:
+        cm = self.cm
+        out: dict[str, Any] = {'replication': self.index, 'endTime': t,
+                               'system': {}, 'entities': {}, 'processes': {}, 'queues': {}, 'resources': {},
+                               'tallies': {}, 'counters': {}, 'variables': {}}
+        for name, st in self.entity_stats.items():
+            if st.number_in.value == 0 and st.number_out.value == 0 and st.wip.maximum == 0 and st.wip.value == 0:
+                continue
+            out['entities'][name] = {
+                'VATime': _tally_mean(st.va), 'NVATime': _tally_mean(st.nva), 'WaitTime': _tally_mean(st.wait),
+                'TransferTime': _tally_mean(st.transfer), 'OtherTime': _tally_mean(st.other),
+                'TotalTime': _tally_mean(st.total),
+                'NumberIn': st.number_in.value, 'NumberOut': st.number_out.value, 'WIP': st.wip.mean(t),
+            }
+        out['system']['System'] = {
+            'NumberOut': sum(st.number_out.value for st in self.entity_stats.values()),
+        }
+        for nid, ps in self.process_stats.items():
+            out['processes'][cm.nodes[nid].name] = {
+                'VATimePerEntity': _tally_mean(ps.va), 'NVATimePerEntity': _tally_mean(ps.nva),
+                'WaitTimePerEntity': _tally_mean(ps.wait), 'TransferTimePerEntity': _tally_mean(ps.transfer),
+                'OtherTimePerEntity': _tally_mean(ps.other), 'TotalTimePerEntity': _tally_mean(ps.total),
+                'NumberIn': ps.number_in.value, 'NumberOut': ps.number_out.value,
+            }
+        for q in self.queues.values():
+            out['queues'][q.spec.name] = {
+                'WaitingTime': _tally_mean(q.waiting), 'NumberWaiting': q.length.mean(t),
+                'MaxNumberWaiting': q.length.maximum, 'MaxWaitingTime': q.waiting.maximum if q.waiting.n else None,
+            }
+        for r in self.resources.values():
+            infinite = math.isinf(r.capacity) and r.spec.schedule is None
+            sched = r.tp_sched.mean(t)
+            busy = r.tp_busy.mean(t)
+            out['resources'][r.spec.name] = {
+                'InstantaneousUtilization': None if infinite else r.tp_util.mean(t),
+                'NumberBusy': busy,
+                'NumberScheduled': None if infinite else sched,
+                'ScheduledUtilization': None if infinite else (busy / sched if sched > 0 else 0.0),
+                'TotalNumberSeized': r.seized.value,
+            }
+        for key, tally in self.tallies.items():
+            out['tallies'][self.tally_names.get(key, key)] = {
+                'Average': _tally_mean(tally), 'Minimum': tally.minimum if tally.n else None,
+                'Maximum': tally.maximum if tally.n else None, 'Observations': tally.n,
+            }
+        for key, counter in self.counters.items():
+            out['counters'][self.counter_names.get(key, key)] = {'Value': counter.value}
+        frequencies: dict[str, dict[float, float]] = {}
+        for key, tp in self.variable_stats.items():
+            freq = dict(self.variable_freq[key])
+            if t > tp.last_time:
+                freq[tp.value] = freq.get(tp.value, 0.0) + (t - tp.last_time)
+            name = cm.variables[key].name
+            frequencies[name] = freq
+            out['variables'][name] = {'Average': tp.mean(t), 'Minimum': tp.minimum, 'Maximum': tp.maximum,
+                                      'FinalValue': tp.value}
+        # Raw data for histograms (removed from the per-replication output by the runner).
+        out['_raw'] = {
+            'tallies': {self.tally_names.get(k, k): list(v) for k, v in self.tally_obs.items()},
+            'frequencies': frequencies,
+        }
+        return out
 
 
 class SimulationEngine:
+    """Backwards-compatible wrapper: compile + run one replication."""
+
     def __init__(self, model: dict[str, Any], seed: int = 12345):
-        self.model = model
+        from .model import ModelError, compile_model
+        cm, errors, _ = compile_model(model)
+        if cm is None:
+            raise ModelError(errors)
+        self.cm = cm
         self.seed = seed
-        self.rng = np.random.default_rng(seed)
-        self.sampler = DistributionSampler(self.rng)
-        self.events: list[dict] = []
-        self.entity_stats: dict[str, EntityStatCollector] = {}
-        self.resource_stats: dict[str, ResourceStatCollector] = {}
-        self.queue_stats: dict[str, QueueStatCollector] = {}
-        self.counters: dict[str, CounterStat] = {}
-        self.tallies: dict[str, TallyStat] = {}
-        self._entity_counter: int = 0
-        self._base_unit = model.get('runSetup', {}).get('timeUnit', 'Minutes')
-
-    def _new_entity_id(self) -> str:
-        self._entity_counter += 1
-        return f'e{self._entity_counter}'
-
-    def _log(self, time: float, entity_id: str, action: str, module_id: str, data: Optional[dict] = None) -> None:
-        self.events.append({
-            'time': round(time, 6),
-            'entityId': entity_id,
-            'action': action,
-            'moduleId': module_id,
-            'data': data or {},
-        })
-
-    def _get_config(self, node_id: str) -> dict[str, Any]:
-        for node in self.model.get('nodes', []):
-            if node['id'] == node_id:
-                return node.get('config', {})
-        return {}
-
-    def _get_nodes_by_type(self, module_type: str) -> list[dict]:
-        return [n for n in self.model.get('nodes', []) if n['type'] == module_type]
-
-    def _get_successors(self, node_id: str, handle: str = 'out') -> list[str]:
-        """Return target node IDs for edges from node_id with the given source handle."""
-        targets = []
-        for edge in self.model.get('edges', []):
-            src = edge.get('source')
-            sh = edge.get('sourceHandle', 'out')
-            if src == node_id and sh == handle:
-                targets.append(edge['target'])
-        return targets
-
-    def _convert_time(self, value: float, from_unit: str) -> float:
-        """Convert time value from from_unit to base simulation unit."""
-        return value * time_unit_factor(from_unit, self._base_unit)
-
-    def _sample_dist(self, dist: dict[str, Any]) -> float:
-        """Sample from distribution and convert to base units."""
-        from_unit = dist.get('units', self._base_unit)
-        factor = time_unit_factor(from_unit, self._base_unit)
-        return self.sampler.sample(dist) * factor
-
-    def run(self, replication: int = 0) -> dict[str, Any]:
-        """Run one replication, return results dict."""
-        run_setup = self.model.get('runSetup', {})
-        replication_length = float(run_setup.get('replicationLength', 480))
-        warmup = float(run_setup.get('warmupPeriod', 0))
-
-        # Initialize SimPy environment
-        env = simpy.Environment()
-
-        # Initialize resources
-        resources: dict[str, simpy.Resource] = {}
-        data_modules = self.model.get('dataModules', {})
-        for r in data_modules.get('resources', []):
-            name = r['name']
-            cap = int(r.get('capacity', 1))
-            resources[name] = simpy.Resource(env, capacity=cap)
-            stat = ResourceStatCollector(name, cap)
-            stat.start(0, warmup)
-            self.resource_stats[name] = stat
-
-        # Initialize queue stats
-        for node in self._get_nodes_by_type('Process'):
-            q_name = f"{node['config']['name']}.Queue"
-            stat = QueueStatCollector(q_name)
-            stat.start(0, warmup)
-            self.queue_stats[q_name] = stat
-
-        # Initialize entity stats
-        for e in data_modules.get('entities', []):
-            stat = EntityStatCollector(e['name'])
-            stat.start(0, warmup)
-            self.entity_stats[e['name']] = stat
-
-        # Initialize variables
-        variables: dict[str, float] = {}
-        for v in data_modules.get('variables', []):
-            try:
-                variables[v['name']] = float(v.get('initialValue', 0))
-            except (ValueError, TypeError):
-                variables[v['name']] = 0.0
-
-        # Create process context
-        ctx = {
-            'env': env,
-            'resources': resources,
-            'variables': variables,
-            'replication_length': replication_length,
-            'warmup': warmup,
-        }
-
-        # Batch queues (node_id -> list of waiting entities + store)
-        batch_stores: dict[str, list[Entity]] = {}
-
-        # Start Create processes
-        for create_node in self._get_nodes_by_type('Create'):
-            env.process(self._create_process(ctx, create_node, batch_stores))
-
-        # Run simulation
-        env.run(until=replication_length)
-
-        # Collect results
-        entity_results = [stat.to_dict(replication_length) for stat in self.entity_stats.values()]
-        resource_results = [stat.to_dict(replication_length) for stat in self.resource_stats.values()]
-        queue_results = [stat.to_dict(replication_length) for stat in self.queue_stats.values()]
-
-        return {
-            'replication': replication,
-            'entities': entity_results,
-            'resources': resource_results,
-            'queues': queue_results,
-        }
-
-    def _create_process(self, ctx: dict, node: dict, batch_stores: dict) -> simpy.events.ProcessGenerator:
-        env: simpy.Environment = ctx['env']
-        config = node['config']
-        node_id = node['id']
-        entity_type = config.get('entityType', 'Entity 1')
-        tba_dist = config.get('timeBetweenArrivals', {'type': 'Constant', 'value': 10})
-        entities_per = int(config.get('entitiesPerArrival', 1))
-        max_arrivals = int(config.get('maxArrivals', -1))
-        first_creation = float(config.get('firstCreation', 0))
-
-        # Wait for first creation time
-        yield env.timeout(max(0, first_creation))
-
-        arrivals = 0
-        while max_arrivals < 0 or arrivals < max_arrivals:
-            if env.now >= ctx['replication_length']:
-                break
-
-            for _ in range(entities_per):
-                entity = Entity(
-                    entity_id=self._new_entity_id(),
-                    entity_type=entity_type,
-                    create_time=env.now,
-                )
-                self._log(env.now, entity.entity_id, 'arrive', node_id)
-
-                # Track entity stats
-                if entity_type not in self.entity_stats:
-                    stat = EntityStatCollector(entity_type)
-                    stat.start(0, ctx['warmup'])
-                    self.entity_stats[entity_type] = stat
-                self.entity_stats[entity_type].entity_created(env.now)
-
-                # Spawn entity process
-                successors = self._get_successors(node_id)
-                if successors:
-                    env.process(self._entity_process(ctx, entity, successors[0], batch_stores))
-
-            arrivals += 1
-
-            # Sample inter-arrival time
-            iat = self._sample_dist(tba_dist)
-            if iat <= 0:
-                iat = 0  # Back-to-back arrivals
-            yield env.timeout(iat)
-
-    def _entity_process(
-        self, ctx: dict, entity: Entity, node_id: str, batch_stores: dict
-    ) -> simpy.events.ProcessGenerator:
-        env: simpy.Environment = ctx['env']
-
-        # Find the node
-        node = None
-        for n in self.model.get('nodes', []):
-            if n['id'] == node_id:
-                node = n
-                break
-
-        if node is None:
-            return
-
-        node_type = node['type']
-        config = node['config']
-
-        if node_type == 'Create':
-            # Shouldn't route back to Create, skip
-            return
-
-        elif node_type == 'Process':
-            yield from self._process_module(ctx, entity, node, batch_stores)
-
-        elif node_type == 'Decide':
-            yield from self._decide_module(ctx, entity, node, batch_stores)
-
-        elif node_type == 'Batch':
-            yield from self._batch_module(ctx, entity, node, batch_stores)
-
-        elif node_type == 'Separate':
-            yield from self._separate_module(ctx, entity, node, batch_stores)
-
-        elif node_type == 'Assign':
-            yield from self._assign_module(ctx, entity, node, batch_stores)
-
-        elif node_type == 'Record':
-            yield from self._record_module(ctx, entity, node, batch_stores)
-
-        elif node_type == 'Dispose':
-            yield from self._dispose_module(ctx, entity, node)
-
-    def _process_module(
-        self, ctx: dict, entity: Entity, node: dict, batch_stores: dict
-    ) -> simpy.events.ProcessGenerator:
-        env: simpy.Environment = ctx['env']
-        config = node['config']
-        node_id = node['id']
-        action = config.get('action', 'Seize Delay Release')
-        resources_config = config.get('resources', [])
-        delay_dist = config.get('delay', {'type': 'Constant', 'value': 0})
-        q_name = f"{config['name']}.Queue"
-
-        need_seize = 'Seize' in action
-        need_release = 'Release' in action
-        need_delay = 'Delay' in action
-
-        seized: list[tuple[simpy.Resource, simpy.resources.resource.Request]] = []
-
-        if need_seize:
-            # Seize all required resources
-            for r_config in resources_config:
-                r_name = r_config.get('resourceName', '')
-                qty = int(r_config.get('quantity', 1))
-                resource = ctx['resources'].get(r_name)
-                if resource is None:
-                    continue
-
-                # Update queue stats before seizing
-                q_len = len(resource.queue)
-                if q_name in self.queue_stats:
-                    self.queue_stats[q_name].entity_joined(env.now, q_len + 1)
-
-                queue_enter_time = env.now
-                self._log(env.now, entity.entity_id, 'queue', node_id, {'resource': r_name})
-
-                req = resource.request()
-                yield req
-
-                wait_dur = env.now - queue_enter_time
-                entity.wait_time += wait_dur
-
-                if q_name in self.queue_stats:
-                    q_len_now = len(resource.queue)
-                    self.queue_stats[q_name].entity_left(env.now, wait_dur, q_len_now)
-
-                busy_count = resource.capacity - resource.capacity + (resource.capacity - len(resource.put_queue))
-                # Count how many are actually in use
-                in_use = resource.count
-                r_stat = self.resource_stats.get(r_name)
-                if r_stat:
-                    r_stat.seize(env.now, in_use)
-
-                self._log(env.now, entity.entity_id, 'seize', node_id, {'resource': r_name})
-                seized.append((resource, req))
-
-        if need_delay and delay_dist:
-            delay = self._sample_dist(delay_dist)
-            allocation = config.get('allocation', 'Value Added')
-            self._log(env.now, entity.entity_id, 'delay_start', node_id)
-            yield env.timeout(delay)
-            self._log(env.now, entity.entity_id, 'delay_end', node_id)
-
-            if allocation == 'Value Added':
-                entity.va_time += delay
-            elif allocation == 'Non-Value Added':
-                entity.nva_time += delay
-            else:
-                entity.transfer_time += delay
-
-        if need_release:
-            for resource, req in seized:
-                r_name = None
-                for r_config in resources_config:
-                    r_name_check = r_config.get('resourceName', '')
-                    if ctx['resources'].get(r_name_check) is resource:
-                        r_name = r_name_check
-                        break
-
-                resource.release(req)
-                in_use = resource.count
-                r_stat = self.resource_stats.get(r_name or '')
-                if r_stat:
-                    r_stat.release(env.now, in_use)
-                self._log(env.now, entity.entity_id, 'release', node_id)
-
-        # Route to successor
-        successors = self._get_successors(node_id)
-        if successors:
-            env.process(self._entity_process(ctx, entity, successors[0], batch_stores))
-
-    def _decide_module(
-        self, ctx: dict, entity: Entity, node: dict, batch_stores: dict
-    ) -> simpy.events.ProcessGenerator:
-        env: simpy.Environment = ctx['env']
-        config = node['config']
-        node_id = node['id']
-        decide_type = config.get('type', '2-Way by Chance')
-
-        yield env.timeout(0)  # Zero-delay
-
-        if decide_type == '2-Way by Chance':
-            pct_true = float(config.get('percentTrue', 50)) / 100.0
-            if self.rng.random() < pct_true:
-                successors = self._get_successors(node_id, 'true')
-                self._log(env.now, entity.entity_id, 'decide_true', node_id)
-            else:
-                successors = self._get_successors(node_id, 'false')
-                self._log(env.now, entity.entity_id, 'decide_false', node_id)
-
-        elif decide_type == '2-Way by Condition':
-            condition = config.get('condition', '1')
-            # Simple condition eval (extend with expression parser later)
-            try:
-                result = bool(eval(condition, {'__builtins__': {}},
-                                   {k: v for k, v in entity.attributes.items()}))
-            except Exception:
-                result = True
-            successors = self._get_successors(node_id, 'true' if result else 'false')
-            self._log(env.now, entity.entity_id, f'decide_{"true" if result else "false"}', node_id)
-
-        elif decide_type in ('N-Way by Chance', 'N-Way by Condition'):
-            outputs = config.get('outputs', [])
-            if not outputs:
-                successors = self._get_successors(node_id)
-            else:
-                # For N-Way by Chance, pick based on cumulative probabilities
-                if decide_type == 'N-Way by Chance':
-                    probs = []
-                    for o in outputs:
-                        try:
-                            probs.append(float(o.get('value', 0)) / 100.0)
-                        except (ValueError, TypeError):
-                            probs.append(0)
-                    total = sum(probs)
-                    if total > 0:
-                        probs = [p / total for p in probs]
-                    r = self.rng.random()
-                    cumulative = 0
-                    chosen = 0
-                    for i, p in enumerate(probs):
-                        cumulative += p
-                        if r < cumulative:
-                            chosen = i
-                            break
-                    # Get successors by output label (handle)
-                    successors = self._get_successors(node_id, str(chosen))
-                    if not successors:
-                        successors = self._get_successors(node_id)
-                else:
-                    successors = self._get_successors(node_id)
-        else:
-            successors = self._get_successors(node_id)
-
-        for successor_id in successors:
-            env.process(self._entity_process(ctx, entity, successor_id, batch_stores))
-
-    def _batch_module(
-        self, ctx: dict, entity: Entity, node: dict, batch_stores: dict
-    ) -> simpy.events.ProcessGenerator:
-        env: simpy.Environment = ctx['env']
-        config = node['config']
-        node_id = node['id']
-
-        try:
-            batch_size = int(config.get('batchSize', 2))
-        except (ValueError, TypeError):
-            batch_size = 2
-
-        yield env.timeout(0)
-
-        if node_id not in batch_stores:
-            batch_stores[node_id] = []
-
-        batch_stores[node_id].append(entity)
-        self._log(env.now, entity.entity_id, 'batch_wait', node_id,
-                  {'waiting': len(batch_stores[node_id]), 'required': batch_size})
-
-        # Wait until we have enough entities
-        while len(batch_stores[node_id]) < batch_size:
-            yield env.timeout(0.001)  # Tiny sleep to let other processes run
-            if env.now >= ctx['replication_length']:
-                return
-
-        # First entity to complete the batch becomes the representative
-        if len(batch_stores[node_id]) >= batch_size and entity is batch_stores[node_id][batch_size - 1]:
-            members = batch_stores[node_id][:batch_size]
-            batch_stores[node_id] = batch_stores[node_id][batch_size:]
-
-            batch_type = config.get('type', 'Permanent')
-            representative = Entity(
-                entity_id=self._new_entity_id(),
-                entity_type=config.get('representativeEntityType', 'Entity 1'),
-                create_time=env.now,
-                batch_members=members if batch_type == 'Temporary' else [],
-                is_representative=True,
-            )
-            self._log(env.now, representative.entity_id, 'batch_complete', node_id,
-                      {'memberCount': len(members)})
-
-            successors = self._get_successors(node_id)
-            for successor_id in successors:
-                env.process(self._entity_process(ctx, representative, successor_id, batch_stores))
-
-    def _separate_module(
-        self, ctx: dict, entity: Entity, node: dict, batch_stores: dict
-    ) -> simpy.events.ProcessGenerator:
-        env: simpy.Environment = ctx['env']
-        config = node['config']
-        node_id = node['id']
-        sep_type = config.get('type', 'Duplicate Original')
-
-        yield env.timeout(0)
-
-        if sep_type == 'Split Existing Batch':
-            # Release the batch members
-            members = entity.batch_members if entity.batch_members else [entity]
-            for member in members:
-                successors = self._get_successors(node_id, 'original')
-                if not successors:
-                    successors = self._get_successors(node_id)
-                for s in successors:
-                    env.process(self._entity_process(ctx, member, s, batch_stores))
-                self._log(env.now, member.entity_id, 'separate', node_id)
-        else:
-            # Duplicate: original + N copies
-            try:
-                num_dupes = int(config.get('numDuplicates', 1))
-            except (ValueError, TypeError):
-                num_dupes = 1
-
-            original_successors = self._get_successors(node_id, 'original')
-            if not original_successors:
-                original_successors = self._get_successors(node_id)
-            for s in original_successors:
-                env.process(self._entity_process(ctx, entity, s, batch_stores))
-
-            dup_successors = self._get_successors(node_id, 'duplicate')
-            if not dup_successors:
-                dup_successors = self._get_successors(node_id)
-            for _ in range(num_dupes):
-                dupe = Entity(
-                    entity_id=self._new_entity_id(),
-                    entity_type=entity.entity_type,
-                    create_time=env.now,
-                    attributes=dict(entity.attributes),
-                )
-                for s in dup_successors:
-                    env.process(self._entity_process(ctx, dupe, s, batch_stores))
-                self._log(env.now, dupe.entity_id, 'duplicate', node_id)
-
-    def _assign_module(
-        self, ctx: dict, entity: Entity, node: dict, batch_stores: dict
-    ) -> simpy.events.ProcessGenerator:
-        env: simpy.Environment = ctx['env']
-        config = node['config']
-        node_id = node['id']
-
-        yield env.timeout(0)
-
-        for assignment in config.get('assignments', []):
-            assign_type = assignment.get('type', 'Attribute')
-            value_expr = assignment.get('value', '0')
-            try:
-                value = float(eval(value_expr, {'__builtins__': {}},
-                                   {**entity.attributes, **ctx['variables']}))
-            except Exception:
-                value = 0.0
-
-            if assign_type == 'Attribute':
-                attr_name = assignment.get('attributeName', '')
-                if attr_name:
-                    entity.attributes[attr_name] = value
-            elif assign_type == 'Variable':
-                var_name = assignment.get('variableName', '')
-                if var_name:
-                    ctx['variables'][var_name] = value
-
-        self._log(env.now, entity.entity_id, 'assign', node_id)
-
-        successors = self._get_successors(node_id)
-        for successor_id in successors:
-            env.process(self._entity_process(ctx, entity, successor_id, batch_stores))
-
-    def _record_module(
-        self, ctx: dict, entity: Entity, node: dict, batch_stores: dict
-    ) -> simpy.events.ProcessGenerator:
-        env: simpy.Environment = ctx['env']
-        config = node['config']
-        node_id = node['id']
-        record_type = config.get('type', 'Count')
-
-        yield env.timeout(0)
-
-        if record_type == 'Count':
-            counter_name = config.get('counterName', 'Counter 1')
-            if counter_name not in self.counters:
-                self.counters[counter_name] = CounterStat(counter_name)
-            self.counters[counter_name].increment()
-
-        elif record_type in ('Time Interval', 'Time Between'):
-            attr = config.get('attribute', '')
-            tally_name = config.get('tallyName', 'Tally 1')
-            if tally_name not in self.tallies:
-                t = TallyStat(tally_name)
-                t.start(ctx['warmup'])
-                self.tallies[tally_name] = t
-            if record_type == 'Time Interval' and attr:
-                ref_time = entity.attributes.get(attr, entity.create_time)
-                self.tallies[tally_name].record(env.now - ref_time, env.now)
-            elif record_type == 'Time Between':
-                # Time between successive entity arrivals at this module
-                # Store last time in a dict
-                pass
-
-        elif record_type == 'Expression':
-            value_expr = config.get('value', '0')
-            tally_name = config.get('tallyName', 'Tally 1')
-            if tally_name not in self.tallies:
-                t = TallyStat(tally_name)
-                t.start(ctx['warmup'])
-                self.tallies[tally_name] = t
-            try:
-                val = float(eval(value_expr, {'__builtins__': {}},
-                                 {**entity.attributes, **ctx['variables']}))
-            except Exception:
-                val = 0.0
-            self.tallies[tally_name].record(val, env.now)
-
-        self._log(env.now, entity.entity_id, 'record', node_id)
-
-        successors = self._get_successors(node_id)
-        for successor_id in successors:
-            env.process(self._entity_process(ctx, entity, successor_id, batch_stores))
-
-    def _dispose_module(
-        self, ctx: dict, entity: Entity, node: dict
-    ) -> simpy.events.ProcessGenerator:
-        env: simpy.Environment = ctx['env']
-        node_id = node['id']
-
-        yield env.timeout(0)
-
-        total_time = env.now - entity.create_time
-        stat = self.entity_stats.get(entity.entity_type)
-        if stat:
-            stat.entity_disposed(env.now, {
-                'total': total_time,
-                'wait': entity.wait_time,
-                'va': entity.va_time,
-                'nva': entity.nva_time,
-            })
-
-        self._log(env.now, entity.entity_id, 'depart', node_id)
+        self.events: list[dict[str, Any]] = []
+
+    def run(self, replication: int = 1) -> dict[str, Any]:
+        rep = Replication(self.cm, np.random.default_rng(self.seed), replication, log_events=True)
+        result = rep.run()
+        self.events = rep.events
+        return result

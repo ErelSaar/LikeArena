@@ -48,6 +48,14 @@ describe('model file', () => {
     expect(model.dataModules.resources[0].name).toBe('Resource 1');
   });
 
+  it('old files report in their replication time unit (Base Time Units migration)', () => {
+    const old = { nodes: [], edges: [], runSetup: { replications: 1, replicationLength: 8, timeUnit: 'Hours', hoursPerDay: 8 } };
+    const { model } = parseModelFile(JSON.stringify(old));
+    expect(model.runSetup.baseTimeUnit).toBe('Hours');
+    expect(model.runSetup.hoursPerDay).toBe(8);
+    expect(model.runSetup.seed).toBe(12345);
+  });
+
   it('repairs connections to missing modules with a warning', () => {
     const m = sampleModel();
     m.edges.push({ id: 'bad', source: 'p', target: 'ghost', sourceHandle: 'out', targetHandle: 'in' });

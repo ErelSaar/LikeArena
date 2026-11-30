@@ -44,16 +44,29 @@ export default function RunSetupDialog({ runSetup, metadata, onSave, onClose }: 
       <FieldRow label="# of Replications">
         <FieldInput
           value={localRun.replications}
-          onChange={v => setLocalRun({ ...localRun, replications: Math.max(1, Number(v) || 1) })}
+          onChange={v => setLocalRun({ ...localRun, replications: Math.max(1, Math.round(Number(v)) || 1) })}
           width={60}
         />
       </FieldRow>
-      <FieldRow label="Replication Length">
-        <FieldInput
-          value={localRun.replicationLength}
-          onChange={v => setLocalRun({ ...localRun, replicationLength: Number(v) || 480 })}
-          width={80}
+      <FieldRow label="Base Time Units">
+        <FieldSelect
+          value={localRun.baseTimeUnit ?? localRun.timeUnit}
+          onChange={v => setLocalRun({ ...localRun, baseTimeUnit: v as RunSetup['timeUnit'] })}
+          options={timeUnitOptions}
+          width={90}
         />
+        <span style={{ fontSize: 10, color: '#666', marginLeft: 6 }}>units used in reports</span>
+      </FieldRow>
+      <FieldRow label="Replication Length">
+        {localRun.replicationLength > 0 ? (
+          <FieldInput
+            value={localRun.replicationLength}
+            onChange={v => setLocalRun({ ...localRun, replicationLength: Math.max(0, Number(v) || 0) })}
+            width={80}
+          />
+        ) : (
+          <span style={{ display: 'inline-block', width: 80, fontSize: 11 }}>Infinite</span>
+        )}
         <FieldSelect
           value={localRun.timeUnit}
           onChange={v => setLocalRun({ ...localRun, timeUnit: v as RunSetup['timeUnit'] })}
@@ -61,6 +74,16 @@ export default function RunSetupDialog({ runSetup, metadata, onSave, onClose }: 
           width={90}
         />
       </FieldRow>
+      <div className="field-row">
+        <label className="field-label">Infinite Length:</label>
+        <input
+          type="checkbox"
+          aria-label="Infinite replication length"
+          checked={localRun.replicationLength <= 0}
+          onChange={e => setLocalRun({ ...localRun, replicationLength: e.target.checked ? 0 : 480 })}
+        />
+        <span style={{ fontSize: 10, color: '#666', marginLeft: 6 }}>run until no events remain (or the terminating condition)</span>
+      </div>
       <FieldRow label="Warm-up Period">
         <FieldInput
           value={localRun.warmupPeriod}
@@ -72,9 +95,17 @@ export default function RunSetupDialog({ runSetup, metadata, onSave, onClose }: 
       <FieldRow label="Hours per Day">
         <FieldInput
           value={localRun.hoursPerDay}
-          onChange={v => setLocalRun({ ...localRun, hoursPerDay: Number(v) || 8 })}
+          onChange={v => setLocalRun({ ...localRun, hoursPerDay: Math.min(24, Math.max(0, Number(v))) || 24 })}
           width={60}
         />
+      </FieldRow>
+      <FieldRow label="Random Number Seed">
+        <FieldInput
+          value={localRun.seed ?? 12345}
+          onChange={v => setLocalRun({ ...localRun, seed: Math.max(0, Math.round(Number(v)) || 0) })}
+          width={80}
+        />
+        <span style={{ fontSize: 10, color: '#666', marginLeft: 6 }}>same seed = same results</span>
       </FieldRow>
 
       <SectionHeader title="Termination Condition" />

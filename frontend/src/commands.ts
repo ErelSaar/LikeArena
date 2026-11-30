@@ -3,6 +3,7 @@
 
 import { useModelStore } from './store/modelStore';
 import { useUIStore, type DialogType } from './store/uiStore';
+import { useRunStore, type RunIssue, type SimResults, type SimEvent } from './store/runStore';
 import { parseModelFile, serializeModel, suggestedFileName, ModelFileError } from './persistence/modelFile';
 import {
   supportsFileSystemAccess, getCurrentHandle, setCurrentHandle,
@@ -207,4 +208,86 @@ export function openProperties(nodeId?: string) {
   const id = nodeId ?? model().selectedNodeIds[0];
   const node = model().model.nodes.find(n => n.id === id);
   if (node) ui().openModuleDialog(node.type as DialogType, node.id);
+}
+
+// --- Run ---------------------------------------------------------------------------
+
+
+/** Prefix with the module name unless the message already names it. */
+function withModule(issue: RunIssue): string {
+  const n = issue.moduleId ? model().model.nodes.find(x => x.id === issue.moduleId) : undefined;
+  return n && !issue.message.includes(`'${n.config.name}'`) ? `[${n.config.name}] ${issue.message}` : issue.message;
+}
+
+function formatIssues(issues: RunIssue[], max = 12): string {
+  const lines = issues.slice(0, max).map(i => `• ${i.message}`);
+  if (issues.length > max) lines.push(`… and ${issues.length - max} more`);
+  return lines.join('\n');
+}
+
+/** Run > Go: checks the model on the server and runs all replications. */
+export async function runSimulation(): Promise<void> {
+  const run = useRunStore.getState();
+  if (run.status === 'running') return;
+  const doc = model().model;
+  if (doc.nodes.length === 0) {
+    status('No modules on the canvas. Add modules before running.');
+    return;
+  }
+  run.startRun();
+  status('Checking model and running simulation...');
+  let response: Response;
+  try {
+    response = await fetch('/api/simulate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: doc }),
+    });
+  } catch {
+    const msg = 'The simulation server is not reachable. Start the backend (cd backend && .venv/bin/uvicorn app.main:app) and try again.';
+    useRunStore.getState().failRun(msg, []);
+    status(msg);
+    await showError('Run', msg);
+    return;
+  }
+
+  let body: unknown = null;
+  try { body = await response.json(); } catch { /* non-JSON error page */ }
+
+  if (!response.ok) {
+    const detail = (body as { detail?: unknown } | null)?.detail;
+    let message = `The simulation failed (HTTP ${response.status}).`;
+    let errors: RunIssue[] = [];
+    let warnings: RunIssue[] = [];
+    if (detail && typeof detail === 'object' && 'errors' in detail) {
+      const d = detail as { message: string; errors: RunIssue[]; warnings?: RunIssue[] };
+      message = d.message;
+      errors = d.errors;
+      warnings = d.warnings ?? [];
+    } else if (typeof detail === 'string') {
+      message = detail;
+    }
+    useRunStore.getState().failRun(message, errors, warnings);
+    status(message);
+    // Select the first module with an error so it is easy to find.
+    const first = errors.find(e => e.moduleId && doc.nodes.some(n => n.id === e.moduleId));
+    if (first?.moduleId) model().setSelection([first.moduleId], []);
+    await ui().showMessageBox({
+      title: 'Errors/Warnings',
+      message: errors.length ? `${message}\n\n${formatIssues(errors.map(e => ({ ...e, message: withModule(e) })))}` : message,
+      buttons: ['OK'],
+      icon: 'error',
+    });
+    return;
+  }
+
+  const result = body as { results: SimResults; events: SimEvent[]; warnings?: RunIssue[] };
+  const warnings = result.warnings ?? [];
+  useRunStore.getState().finishRun(result.results, result.events ?? [], warnings, documentName());
+  const n = result.results.replications;
+  status(`Simulation complete: ${n} replication${n === 1 ? '' : 's'}.${warnings.length ? ` ${warnings.length} warning(s) — see the report.` : ''}`);
+}
+
+export function showReport() {
+  if (useRunStore.getState().results) useRunStore.getState().setReportOpen(true);
 }

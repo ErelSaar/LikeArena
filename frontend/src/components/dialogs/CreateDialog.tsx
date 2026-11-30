@@ -10,9 +10,22 @@ interface Props {
 
 export default function CreateDialog({ config, onSave, onClose }: Props) {
   const [local, setLocal] = useState<CreateConfig>({ ...config });
+  // Free-text fields, parsed on OK: Entities per Arrival may be an expression,
+  // Max Arrivals accepts "Infinite".
+  const [perArrival, setPerArrival] = useState(String(config.entitiesPerArrival));
+  const [maxArrivals, setMaxArrivals] = useState(config.maxArrivals < 0 ? 'Infinite' : String(config.maxArrivals));
+  const [firstCreation, setFirstCreation] = useState(String(config.firstCreation));
 
   const handleOk = () => {
-    onSave(local);
+    const per = perArrival.trim();
+    const max = maxArrivals.trim();
+    const maxNum = Number(max);
+    onSave({
+      ...local,
+      entitiesPerArrival: per !== '' && Number.isFinite(Number(per)) ? Number(per) : per,
+      maxArrivals: max === '' || max.toLowerCase() === 'infinite' || maxNum < 0 || !Number.isFinite(maxNum) ? -1 : Math.floor(maxNum),
+      firstCreation: Math.max(0, Number(firstCreation) || 0),
+    });
     onClose();
   };
 
@@ -34,26 +47,15 @@ export default function CreateDialog({ config, onSave, onClose }: Props) {
 
       <SectionHeader title="Entities per Arrival" />
       <FieldRow label="Entities per Arrival">
-        <FieldInput
-          value={local.entitiesPerArrival}
-          onChange={v => setLocal({ ...local, entitiesPerArrival: Number(v) || 1 })}
-          width={60}
-        />
+        <FieldInput value={perArrival} onChange={setPerArrival} width={100} />
+        <span style={{ fontSize: 10, color: '#666', marginLeft: 4 }}>number or expression</span>
       </FieldRow>
       <FieldRow label="Max Arrivals">
-        <FieldInput
-          value={local.maxArrivals === -1 ? 'Infinite' : String(local.maxArrivals)}
-          onChange={v => setLocal({ ...local, maxArrivals: v.toLowerCase() === 'infinite' ? -1 : (Number(v) || 1) })}
-          width={80}
-        />
-        <span style={{ fontSize: 10, color: '#666' }}>(-1 or "Infinite" = no limit)</span>
+        <FieldInput value={maxArrivals} onChange={setMaxArrivals} width={80} />
+        <span style={{ fontSize: 10, color: '#666', marginLeft: 4 }}>"Infinite" = no limit</span>
       </FieldRow>
       <FieldRow label="First Creation">
-        <FieldInput
-          value={local.firstCreation}
-          onChange={v => setLocal({ ...local, firstCreation: Number(v) || 0 })}
-          width={80}
-        />
+        <FieldInput value={firstCreation} onChange={setFirstCreation} width={80} />
       </FieldRow>
     </DialogBase>
   );

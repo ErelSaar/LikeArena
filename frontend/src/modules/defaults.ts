@@ -67,8 +67,10 @@ export const defaultRunSetup = (): RunSetup => ({
   replications: 1,
   replicationLength: 480,
   timeUnit: 'Minutes',
+  baseTimeUnit: 'Minutes',
+  seed: 12345,
   warmupPeriod: 0,
-  hoursPerDay: 8,
+  hoursPerDay: 24,
   terminateByCondition: false,
 });
 

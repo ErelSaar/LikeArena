@@ -69,53 +69,14 @@ function StandardToolbar() {
 }
 
 function RunToolbar() {
-  const run = useRunStore();
+  const status = useRunStore(s => s.status);
+  const results = useRunStore(s => s.results);
+  const reset = useRunStore(s => s.reset);
   const ui = useUIStore();
-  const store = useModelStore();
-
-  const handleRun = async () => {
-    if (store.model.nodes.length === 0) {
-      ui.setStatusMessage('No modules on canvas. Add modules before running.');
-      return;
-    }
-    run.setStatus('running');
-    ui.setStatusMessage('Simulation running...');
-
-    try {
-      const response = await fetch('/api/simulate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: store.model, seed: 12345 }),
-      });
-      if (!response.ok) {
-        const err = await response.json();
-        run.setError(err.detail || 'Simulation failed');
-        run.setStatus('error');
-        ui.setStatusMessage(`Error: ${err.detail || 'Simulation failed'}`);
-        return;
-      }
-      const result = await response.json();
-      run.setResults(result.results);
-      run.setEvents(result.events || []);
-      run.setStatus('complete');
-      ui.setStatusMessage('Simulation complete.');
-    } catch {
-      const msg = 'Backend not reachable. Start the Python backend (cd backend && uvicorn app.main:app).';
-      run.setError(msg);
-      run.setStatus('error');
-      ui.setStatusMessage(msg);
-    }
-  };
-
-  const handleStop = () => {
-    run.setStatus('idle');
-    run.reset();
-    ui.setStatusMessage('Simulation stopped.');
-  };
+  const endTime = results ? results.endTimes[results.endTimes.length - 1] : null;
 
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-      {/* Run Setup */}
       <ToolbarBtn title="Run Setup..." onClick={() => ui.openModuleDialog('RunSetup')}>
         <svg width={14} height={14} viewBox="0 0 14 14">
           <rect x={1} y={2} width={12} height={10} fill="white" stroke="#333" strokeWidth={1} />
@@ -126,74 +87,49 @@ function RunToolbar() {
 
       <span className="toolbar-separator" />
 
-      {/* Go / Run */}
       <ToolbarBtn
         title="Go (F5)"
-        onClick={handleRun}
-        disabled={run.status === 'running'}
-        active={run.status === 'running'}
+        onClick={() => { cmd.runSimulation(); }}
+        disabled={status === 'running'}
+        active={status === 'running'}
       >
         <svg width={14} height={14} viewBox="0 0 14 14">
-          <polygon points="3,2 11,7 3,12" fill={run.status === 'running' ? '#008000' : '#004400'} />
+          <polygon points="3,2 11,7 3,12" fill={status === 'running' ? '#008000' : '#004400'} />
         </svg>
       </ToolbarBtn>
 
-      {/* Fast Forward */}
-      <ToolbarBtn title="Fast Forward" disabled={run.status !== 'running'}>
+      <ToolbarBtn title="Reports" onClick={cmd.showReport} disabled={!results}>
         <svg width={14} height={14} viewBox="0 0 14 14">
-          <polygon points="1,2 7,7 1,12" fill="#333" />
-          <polygon points="7,2 13,7 7,12" fill="#333" />
+          <rect x={2} y={1} width={10} height={12} fill="white" stroke="#333" strokeWidth={1} />
+          <rect x={4} y={7} width={1.5} height={4} fill="#1a5fb4" />
+          <rect x={6.5} y={5} width={1.5} height={6} fill="#1a5fb4" />
+          <rect x={9} y={3} width={1.5} height={8} fill="#1a5fb4" />
         </svg>
       </ToolbarBtn>
 
-      {/* Pause */}
-      <ToolbarBtn title="Pause" disabled={run.status !== 'running'}
-        onClick={() => { run.setStatus('paused'); ui.setStatusMessage('Paused.'); }}>
-        <svg width={14} height={14} viewBox="0 0 14 14">
-          <rect x={2} y={2} width={4} height={10} fill="#333" />
-          <rect x={8} y={2} width={4} height={10} fill="#333" />
-        </svg>
-      </ToolbarBtn>
-
-      {/* Stop */}
-      <ToolbarBtn title="Stop" disabled={run.status === 'idle'} onClick={handleStop}>
+      <ToolbarBtn title="End (clear results)" disabled={status === 'idle' || status === 'running'}
+        onClick={() => { reset(); ui.setStatusMessage('Results cleared.'); }}>
         <svg width={14} height={14} viewBox="0 0 14 14">
           <rect x={2} y={2} width={10} height={10} fill="#c00000" />
         </svg>
       </ToolbarBtn>
 
-      {/* Reset */}
-      <ToolbarBtn title="Reset" disabled={run.status === 'idle'} onClick={handleStop}>
-        <svg width={14} height={14} viewBox="0 0 14 14">
-          <path d="M 7 2 C 4.2 2 2 4.2 2 7 C 2 9.8 4.2 12 7 12 L 7 10 C 5.3 10 4 8.7 4 7 C 4 5.3 5.3 4 7 4 C 8.7 4 10 5.3 10 7 L 8 7 L 11 10 L 11 4 L 9 6 C 8.5 3.8 7.9 2 7 2 Z"
-            fill="#333" />
-        </svg>
-      </ToolbarBtn>
-
-      <span className="toolbar-separator" />
-
-      {/* Step */}
-      <ToolbarBtn title="Step (F10)" disabled={true}>
-        <svg width={14} height={14} viewBox="0 0 14 14">
-          <polygon points="2,2 8,7 2,12" fill="#333" />
-          <rect x={9} y={2} width={3} height={10} fill="#333" />
-        </svg>
-      </ToolbarBtn>
-
-      {/* Sim time display */}
-      <div style={{
-        marginLeft: 6,
-        padding: '1px 6px',
-        background: 'white',
-        border: '1px solid var(--chrome-border)',
-        borderTopColor: '#666',
-        borderLeftColor: '#666',
-        fontSize: 11,
-        minWidth: 80,
-        textAlign: 'right',
-        fontFamily: 'monospace',
-      }}>
-        {run.status !== 'idle' ? `T = ${run.currentTime.toFixed(2)}` : 'T = 0.00'}
+      <div
+        title={results ? `Simulation time at the end of the last replication (${results.baseTimeUnit})` : 'Simulation time'}
+        style={{
+          marginLeft: 6,
+          padding: '1px 6px',
+          background: 'white',
+          border: '1px solid var(--chrome-border)',
+          borderTopColor: '#666',
+          borderLeftColor: '#666',
+          fontSize: 11,
+          minWidth: 80,
+          textAlign: 'right',
+          fontFamily: 'monospace',
+        }}
+      >
+        {status === 'running' ? 'Running…' : `T = ${(endTime ?? 0).toFixed(2)}`}
       </div>
     </div>
   );

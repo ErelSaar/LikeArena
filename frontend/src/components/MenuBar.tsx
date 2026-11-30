@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useModelStore, selectUndoLabel, selectRedoLabel } from '../store/modelStore';
 import { useUIStore } from '../store/uiStore';
+import { useRunStore } from '../store/runStore';
 import MenuList, { type MenuItem } from './MenuList';
 import { shortcut } from '../platform';
 import { supportsFileSystemAccess } from '../persistence/fileAccess';
@@ -21,6 +22,8 @@ export default function MenuBar() {
   const hasAnySelection = useModelStore(s => s.selectedNodeIds.length + s.selectedEdgeIds.length > 0);
   const hasClipboard = useModelStore(s => !!s.clipboard?.nodes.length);
   const menuRef = useRef<HTMLDivElement>(null);
+  const running = useRunStore(s => s.status === 'running');
+  const hasResults = useRunStore(s => !!s.results);
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -104,13 +107,8 @@ export default function MenuBar() {
       items: [
         { label: 'Setup...', action: () => ui.openModuleDialog('RunSetup') },
         { separator: true },
-        { label: 'Go', shortcut: 'F5', action: () => ui.setStatusMessage('Simulation running... (connect backend)') },
-        { label: 'Pause', disabled: true },
-        { label: 'Stop', disabled: true },
-        { label: 'Reset', disabled: true },
-        { separator: true },
-        { label: 'Step', shortcut: 'F10', disabled: true },
-        { label: 'Fast Forward', disabled: true },
+        { label: 'Go', shortcut: 'F5', action: () => { cmd.runSimulation(); }, disabled: running },
+        { label: 'Reports', action: cmd.showReport, disabled: !hasResults },
       ],
     },
     {

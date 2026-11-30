@@ -27,17 +27,17 @@ Legend: [ ] Not started | [~] In progress | [x] Complete | [!] Known deviation
 
 | Feature | UI | Engine | Tests | Status | Notes |
 |---|---|---|---|---|---|
-| SimPy event loop integration | - | [ ] | [ ] | [ ] | |
-| Entity lifecycle (create/move/dispose) | - | [ ] | [ ] | [ ] | |
-| Simulation clock | - | [ ] | [ ] | [ ] | |
-| Resource management | - | [ ] | [ ] | [ ] | |
-| Queue management (FIFO/LIFO/Priority) | - | [ ] | [ ] | [ ] | |
-| Distribution sampler (EXPO/NORM/TRIA/UNIF/WEIB/ERLA/LOGN/BETA/GAMM) | - | [ ] | [ ] | [ ] | |
-| Expression parser (attributes/variables/arithmetic) | - | [ ] | [ ] | [ ] | |
-| Multi-replication runner | - | [ ] | [ ] | [ ] | |
-| Warm-up period handling | - | [ ] | [ ] | [ ] | |
-| Deterministic seeding | - | [ ] | [ ] | [ ] | |
-| Time-unit conversion | - | [ ] | [ ] | [ ] | |
+| SimPy event loop integration | - | [x] | [x] | [x] | Phase C |
+| Entity lifecycle (create/move/dispose) | - | [x] | [x] | [x] | |
+| Simulation clock | - | [x] | [x] | [x] | |
+| Resource management (quantity, priority, fixed/infinite/schedule) | - | [x] | [x] | [x] | Phase C |
+| Queue management (FIFO/LIFO/Lowest/Highest attribute) | - | [x] | [x] | [x] | Cyclical = FIFO [!] |
+| Distribution sampler (EXPO/NORM/TRIA/UNIF/WEIB/ERLA/LOGN/BETA/GAMM/POIS/DISC/CONT) | - | [x] | [x] | [x] | |
+| Expression parser (safe, Arena syntax, NQ/NR/MR/NC/TNOW) | - | [x] | [x] | [x] | Phase C, replaces eval |
+| Multi-replication runner (independent seeded streams) | - | [x] | [x] | [x] | |
+| Warm-up period handling (statistics cleared) | - | [x] | [x] | [x] | |
+| Deterministic seeding (Run Setup seed) | [x] | [x] | [x] | [x] | |
+| Time-unit conversion (base units, hours per day) | [x] | [x] | [x] | [x] | |
 
 ## Phase 4: Basic Process Modules
 
@@ -45,14 +45,14 @@ Legend: [ ] Not started | [~] In progress | [x] Complete | [!] Known deviation
 
 | Module | Shape | Dialog | Spreadsheet | Engine | Tests | Status |
 |---|---|---|---|---|---|---|
-| Create | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
-| Dispose | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
-| Process | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
-| Decide | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
-| Batch | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
-| Separate | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
-| Assign | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
-| Record | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| Create | [x] | [x] | [ ] | [x] | [x] | [~] |
+| Dispose | [x] | [x] | [ ] | [x] | [x] | [~] |
+| Process | [x] | [x] | [ ] | [x] | [x] | [~] |
+| Decide | [x] | [x] | [ ] | [x] | [x] | [~] |
+| Batch | [x] | [x] | [ ] | [x] | [x] | [~] |
+| Separate | [x] | [x] | [ ] | [x] | [x] | [~] |
+| Assign | [x] | [x] | [ ] | [x] | [x] | [~] |
+| Record | [x] | [x] | [ ] | [x] | [x] | [~] |
 
 ### Data Modules
 
@@ -74,13 +74,13 @@ Legend: [ ] Not started | [~] In progress | [x] Complete | [!] Known deviation
 | Live resource status | [ ] | [ ] | [ ] | [ ] |
 | Queue length animation | [ ] | [ ] | [ ] | [ ] |
 | Sim time display | [ ] | [ ] | [ ] | [ ] |
-| Entity statistics report | [ ] | [ ] | [ ] | [ ] |
-| Resource utilization report | [ ] | [ ] | [ ] | [ ] |
-| Queue statistics report | [ ] | [ ] | [ ] | [ ] |
-| User-defined statistics report | [ ] | [ ] | [ ] | [ ] |
-| Replication summary with CI | [ ] | [ ] | [ ] | [ ] |
-| CSV export | [ ] | [ ] | [ ] | [ ] |
-| Run Setup dialog | [ ] | [ ] | [ ] | [ ] |
+| Entity statistics report | [x] | [x] | [x] | [x] |
+| Resource utilization report | [x] | [x] | [x] | [x] |
+| Queue statistics report | [x] | [x] | [x] | [x] |
+| User-defined statistics report (tallies, counters, variables, histograms) | [x] | [x] | [x] | [x] |
+| Replication summary with CI (Category Overview) | [x] | [x] | [x] | [x] |
+| CSV export + print | [x] | - | [x] | [x] |
+| Run Setup dialog (base units, seed, infinite length) | [x] | [x] | [x] | [x] |
 
 ## Phase 6: Advanced Process Modules
 

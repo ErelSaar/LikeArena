@@ -1,9 +1,10 @@
 # LikeArena — Task Tracking
 
 ## CURRENT CHECKPOINT
-Upgrade plan in docs/UPGRADE_SPEC.md (approved 2026-11-30). Phase A (reliable editing + files) is COMPLETE.
-NEXT: Phase B or C per the spec (user to confirm order; recommended C — safe expression parser / engine
-fidelity, it also closes the eval() security hole in the backend).
+Upgrade plan in docs/UPGRADE_SPEC.md. Phase A (editing + files) and Phase C (engine) are COMPLETE.
+Course booklet coverage: docs/BOOKLET_COVERAGE.md (added phases E, F).
+NEXT: Phase B (editor: N-way Decide exits, connection rules, auto Resource/Queue, Check Model F4 + Find,
+module spreadsheets, remove decorative UI), then D (animation), E (Advanced Process), F (Advanced Transfer).
 
 Both servers running:
 - Frontend: http://localhost:5173
@@ -23,7 +24,17 @@ Both servers running:
 - [x] Save-changes prompt, beforeunload, IndexedDB autosave + recovery, Recent Files
 - [x] Tests: 38 Vitest unit (frontend/src/**/*.test.ts), 17 Playwright e2e (frontend/e2e)
 
-## Upgrade Phases B–D — see docs/UPGRADE_SPEC.md §6
+## Upgrade Phase C — Engine (COMPLETE)
+- [x] Safe Arena expression parser (no eval) + tests incl. injection attempts
+- [x] Engine rewrite: quantity, priority, all-or-nothing seize, held resources across modules, queue ranking,
+      infinite/schedule capacity, arrival schedules, event-driven Batch, Separate, Assign (arrays, entity type),
+      Record (count/tally/time between/interval/entity stats), Dispose flag, terminating condition, warm-up clear
+- [x] Check Model (compile_model) with module ids; /api/simulate 422 errors; 45 s / 20M-event limits
+- [x] Category Overview report (avg, half width, min/max), KPIs, variables stats, histograms, CSV, print
+- [x] Run Setup: base time units, seed, infinite length; Create/Assign/Record dialog fixes
+- [x] Tests: 130 pytest (M/M/1, M/M/c Erlang C, Little), 39 Vitest, 21 Playwright
+
+## Upgrade Phases B, D, E, F — see docs/UPGRADE_SPEC.md §6 and docs/BOOKLET_COVERAGE.md
 
 ## In Progress — Phase 4/5
 - [ ] Entity animation on canvas during simulation playback

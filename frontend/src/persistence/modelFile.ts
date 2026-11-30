@@ -202,7 +202,13 @@ export function parseModelFile(text: string): ParsedModelFile {
   const model: ArenaModel = {
     version: m.version ?? base.version,
     metadata: { ...defaultMetadata(), ...(m.metadata ?? {}) } as ArenaModel['metadata'],
-    runSetup: { ...defaultRunSetup(), ...(m.runSetup ?? {}) } as ArenaModel['runSetup'],
+    runSetup: {
+      ...defaultRunSetup(),
+      // Files from before Base Time Units existed reported in the replication length unit.
+      ...(m.runSetup && !('baseTimeUnit' in m.runSetup) && typeof m.runSetup.timeUnit === 'string'
+        ? { baseTimeUnit: m.runSetup.timeUnit } : {}),
+      ...(m.runSetup ?? {}),
+    } as ArenaModel['runSetup'],
     nodes,
     edges,
     dataModules,

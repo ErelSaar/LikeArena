@@ -36,6 +36,12 @@ export function handleShortcut(e: KeyboardEvent): boolean {
     if (key === 'n' && e.ctrlKey) { e.preventDefault(); if (!ui.openDialog) cmd.newModel(); return true; }
   }
 
+  if (e.key === 'F5' && !mod) {
+    e.preventDefault(); // never reload the page (and lose the model) by accident
+    if (!ui.openDialog) cmd.runSimulation();
+    return true;
+  }
+
   if (ui.openDialog || isEditableTarget(e.target)) return false;
 
   if (mod && !e.altKey) {

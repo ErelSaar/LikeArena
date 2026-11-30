@@ -39,22 +39,35 @@ export default function RecordDialog({ config, onSave, onClose }: Props) {
       </FieldRow>
 
       {local.type === 'Count' && (
-        <FieldRow label="Counter Name">
-          <FieldInput
-            value={local.counterName ?? ''}
-            onChange={v => setLocal({ ...local, counterName: v })}
-          />
-        </FieldRow>
+        <>
+          <FieldRow label="Value">
+            <FieldInput
+              value={local.value ?? '1'}
+              onChange={v => setLocal({ ...local, value: v })}
+              width={120}
+            />
+            <span style={{ fontSize: 10, color: '#666', marginLeft: 4 }}>added per entity</span>
+          </FieldRow>
+          <FieldRow label="Counter Name">
+            <FieldInput
+              value={local.counterName ?? ''}
+              onChange={v => setLocal({ ...local, counterName: v })}
+            />
+          </FieldRow>
+        </>
       )}
 
       {(local.type === 'Time Interval' || local.type === 'Time Between') && (
         <>
-          <FieldRow label="Attribute">
-            <FieldInput
-              value={local.attribute ?? ''}
-              onChange={v => setLocal({ ...local, attribute: v })}
-            />
-          </FieldRow>
+          {local.type === 'Time Interval' && (
+            <FieldRow label="Attribute">
+              <FieldInput
+                value={local.attribute ?? ''}
+                onChange={v => setLocal({ ...local, attribute: v })}
+              />
+              <span style={{ fontSize: 10, color: '#666', marginLeft: 4 }}>records TNOW - attribute</span>
+            </FieldRow>
+          )}
           <FieldRow label="Tally Name">
             <FieldInput
               value={local.tallyName ?? ''}
@@ -84,7 +97,8 @@ export default function RecordDialog({ config, onSave, onClose }: Props) {
 
       {local.type === 'Entity Statistics' && (
         <div style={{ padding: '4px 0', fontSize: 11, color: '#444' }}>
-          Records complete entity statistics (time in system, VA/NVA time).
+          Records the entity's time statistics (VA, NVA, Wait, Transfer, Other, Total) under its
+          entity type, as Dispose does, and lets the entity continue.
         </div>
       )}
     </DialogBase>

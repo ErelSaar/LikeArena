@@ -8,7 +8,8 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:8000',
+        // Override with LIKEARENA_API_URL to point the dev server at another backend.
+        target: process.env.LIKEARENA_API_URL ?? 'http://localhost:8000',
         changeOrigin: true,
       },
     },

@@ -106,3 +106,24 @@ def test_time_unit_factor():
     assert abs(time_unit_factor('Hours', 'Minutes') - 60.0) < 0.001
     assert abs(time_unit_factor('Seconds', 'Minutes') - 1/60) < 0.0001
     assert abs(time_unit_factor('Days', 'Hours') - 24.0) < 0.001
+
+
+def test_logn_uses_arena_mean_and_std():
+    # Arena LOGN(LogMean, LogStd): parameters are the mean / std of the lognormal itself.
+    s = DistributionSampler(np.random.default_rng(11))
+    samples = [s.sample({'type': 'LOGN', 'logMean': 4.0, 'logStdDev': 2.0}) for _ in range(20000)]
+    assert abs(np.mean(samples) - 4.0) < 0.15
+    assert abs(np.std(samples) - 2.0) < 0.2
+
+
+def test_zero_parameters_are_not_replaced_by_defaults():
+    s = DistributionSampler(np.random.default_rng(12))
+    assert s.sample({'type': 'Constant', 'value': 0}) == 0
+    # TRIA(0, 0, 10): mode 0 must stay 0 (mean 10/3), not silently become 5.
+    samples = [s.sample({'type': 'TRIA', 'min': 0, 'mode': 0, 'max': 10}) for _ in range(20000)]
+    assert abs(np.mean(samples) - 10 / 3) < 0.1
+    assert s.sample({'type': 'NORM', 'mean': 5, 'stdDev': 0}) == 5
+
+
+def test_time_unit_factor_hours_per_day():
+    assert time_unit_factor('Days', 'Hours', hours_per_day=8) == 8

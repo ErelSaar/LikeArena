@@ -1,6 +1,6 @@
 # LikeArena — אפיון שדרוג: התאמה להתנהגות Arena
 
-> סטטוס: **אושר** · שלב A הושלם (2026-11-30) · תאריך: 2026-11-30
+> סטטוס: **אושר** · שלבים A ו-C הושלמו (2026-11-30) · תאריך: 2026-11-30
 > מבוסס על סקירת קוד מלאה (frontend + backend) ובדיקה חיה בדפדפן.
 
 ---
@@ -195,7 +195,7 @@
 - Check Model (F4) עם Find.
 - הסרה או מימוש של כל ה-UI הדקורטיבי.
 
-### שלב C — מנוע נאמן ל-Arena
+### שלב C — מנוע נאמן ל-Arena ✅ הושלם
 - parser ביטויים בטוח (S1, S2).
 - Process: כמות, עדיפות, Delay Release, ישות שמחזיקה משאב (S3, S4).
 - Queue disciplines, Schedules, Infinite Capacity.
@@ -211,6 +211,17 @@
 - תור מונפש מעל Process.
 - ישויות נעות על החיצים.
 - שעון סימולציה וסטטוס משאבים חי.
+
+### שלב E — Advanced Process (נוסף בעקבות חוברת התרגילים, ראה docs/BOOKLET_COVERAGE.md)
+- Hold (Wait for Signal / Scan for Condition) + Signal — שוק מחנה יהודה
+- Failure data module (ספירה וזמן) — רבנות 4, הפסקות מכונה ב-ROUTE
+- Seize / Delay / Release כמודולים נפרדים, Match, Statistic
+
+### שלב F — Advanced Transfer + קבצים (נוסף בעקבות חוברת התרגילים)
+- Station, Route, Sequence, Enter/Leave — המפעל (ROUTE)
+- Transporter, Distance, Request, Transport, Free — מלגזות, שינוע, בית מלאכה, מוסך
+- Conveyor, Segment, Access, Convey, Exit, Start/Stop — המסוע
+- ReadWrite + File (CSV שמועלה למודל) — קריאה מקובץ
 
 ---
 

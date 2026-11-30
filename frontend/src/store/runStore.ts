@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export type RunStatus = 'idle' | 'running' | 'paused' | 'complete' | 'error';
+export type RunStatus = 'idle' | 'running' | 'complete' | 'error';
 
 export interface SimEvent {
   time: number;
@@ -10,90 +10,84 @@ export interface SimEvent {
   data?: Record<string, unknown>;
 }
 
-export interface EntityStats {
-  name: string;
-  numberIn: number;
-  numberOut: number;
-  avgTimeInSystem: number;
-  avgWaitTime: number;
-  avgVATime: number;
-  avgNVATime: number;
-  avgTransferTime: number;
-  avgOtherTime: number;
-  wip: number;
+/** One statistic across replications (Arena Category Overview columns). */
+export interface StatSummary {
+  average: number | null;
+  /** 95% half width; null = "(Insufficient)" (fewer than 2 replications). */
+  halfWidth: number | null;
+  minimum: number | null;
+  maximum: number | null;
 }
 
-export interface ResourceStats {
+export interface SummaryRow {
   name: string;
-  scheduledUtilization: number;
-  numberBusy: number;
-  numberScheduled: number;
-  instantaneousUtil: number;
-  avgTimePerUse: number;
-  numberSeized: number;
-  numberPreempted: number;
+  stats: Record<string, StatSummary>;
 }
 
-export interface QueueStats {
-  name: string;
-  avgNumberWaiting: number;
-  avgTimeWaiting: number;
-  maxNumberWaiting: number;
-  maxTimeWaiting: number;
-  numberWaiting: number;
-}
+export type ReportCategory =
+  | 'system' | 'entities' | 'processes' | 'queues' | 'resources' | 'tallies' | 'counters' | 'variables';
 
-export interface ReplicationStats {
-  replication: number;
-  entities: EntityStats[];
-  resources: ResourceStats[];
-  queues: QueueStats[];
+export interface HistogramBin {
+  from: number;
+  to: number;
+  count?: number;
+  percent?: number;
 }
 
 export interface SimResults {
-  replications: ReplicationStats[];
-  summary: {
-    entities: EntityStats[];
-    resources: ResourceStats[];
-    queues: QueueStats[];
+  replications: number;
+  baseTimeUnit: string;
+  replicationLength: number | null;
+  warmup: number;
+  seed: number;
+  endTimes: number[];
+  summary: Record<ReportCategory, SummaryRow[]>;
+  histograms: {
+    tallies: Record<string, { observations: number; bins: HistogramBin[] }>;
+    variables: Record<string, { bins: HistogramBin[] }>;
   };
-  errors?: string[];
+  perReplication: Record<string, unknown>[];
+}
+
+export interface RunIssue {
+  message: string;
+  moduleId: string | null;
+  severity: 'error' | 'warning';
 }
 
 interface RunState {
   status: RunStatus;
-  currentTime: number;
   events: SimEvent[];
   results: SimResults | null;
+  warnings: RunIssue[];
+  errors: RunIssue[];
   error: string | null;
-  animationSpeed: number;
-  currentEventIndex: number;
+  reportOpen: boolean;
+  /** Title of the model the results belong to. */
+  modelTitle: string;
 
-  setStatus: (s: RunStatus) => void;
-  setCurrentTime: (t: number) => void;
-  setEvents: (events: SimEvent[]) => void;
-  setResults: (r: SimResults) => void;
-  setError: (e: string | null) => void;
-  setAnimationSpeed: (s: number) => void;
-  setCurrentEventIndex: (i: number) => void;
+  startRun: () => void;
+  finishRun: (results: SimResults, events: SimEvent[], warnings: RunIssue[], modelTitle: string) => void;
+  failRun: (message: string, errors: RunIssue[], warnings?: RunIssue[]) => void;
+  setReportOpen: (open: boolean) => void;
   reset: () => void;
 }
 
 export const useRunStore = create<RunState>((set) => ({
   status: 'idle',
-  currentTime: 0,
   events: [],
   results: null,
+  warnings: [],
+  errors: [],
   error: null,
-  animationSpeed: 1,
-  currentEventIndex: 0,
+  reportOpen: false,
+  modelTitle: '',
 
-  setStatus: (status) => set({ status }),
-  setCurrentTime: (currentTime) => set({ currentTime }),
-  setEvents: (events) => set({ events }),
-  setResults: (results) => set({ results }),
-  setError: (error) => set({ error }),
-  setAnimationSpeed: (animationSpeed) => set({ animationSpeed }),
-  setCurrentEventIndex: (i) => set({ currentEventIndex: i }),
-  reset: () => set({ status: 'idle', currentTime: 0, events: [], results: null, error: null, currentEventIndex: 0 }),
+  startRun: () => set({ status: 'running', error: null, errors: [] }),
+  finishRun: (results, events, warnings, modelTitle) =>
+    set({ status: 'complete', results, events, warnings, errors: [], error: null, reportOpen: true, modelTitle }),
+  failRun: (message, errors, warnings = []) =>
+    set({ status: 'error', error: message, errors, warnings }),
+  setReportOpen: (open) => set({ reportOpen: open }),
+  reset: () => set({ status: 'idle', events: [], results: null, warnings: [], errors: [], error: null, reportOpen: false }),
 }));

@@ -177,4 +177,30 @@ in sections, OK/Cancel/Help buttons.
 10. File > New is Ctrl+N on every platform: browsers reserve Cmd+N on macOS for a new window.
 11. Canvas navigation follows browser conventions: scroll/trackpad pans, pinch or the zoom buttons zoom, drag on empty
     space draws a selection box, middle-button drag pans. On macOS, Backspace deletes like Delete.
+12. Expressions use a safe Arena-syntax parser (no Python eval). Supported: arithmetic, ** / ^, comparisons
+    (== <> != = .EQ. ...), .AND. .OR. .NOT., math functions (ABS SQRT EP LN LOG MN MX AINT ANINT AMOD MOD trig),
+    distributions (EXPO NORM TRIA UNIF WEIB ERLA LOGN BETA GAMM POIS DISC CONT), TNOW, Entity.CreateTime,
+    Entity.SerialNumber, NQ, NR, MR, NC, variables (scalar, 1-D, 2-D) and attributes. Aliases EXP/MIN/MAX/INT/ROUND
+    are also accepted. Distribution stream arguments are accepted and ignored: each replication has one random
+    stream derived from the Run Setup seed (numpy SeedSequence), so results are reproducible per seed.
+13. LOGN(LogMean, LogStd) and the Process/Create LOGN fields take the mean and standard deviation of the lognormal
+    itself (as Arena). BETA(Beta, Alpha), GAMM(Beta=scale, Alpha=shape), WEIB(Beta=scale, Alpha=shape).
+14. A Process seizing several resources waits until all are available and seizes them together. When a resource is
+    freed, the heads of all waiting queues compete by Process priority (High(1) first), then by waiting time.
+15. Capacity schedules use Arena's "Ignore" rule (busy units finish before capacity drops); Wait/Preempt are not
+    available. Arrival schedules give arrivals per hour (nonstationary Poisson), as Arena.
+16. Queue ranking "Cyclical" is treated as FIFO (with a warning).
+17. Batch: members leave WIP when batched and the representative enters WIP (it is not counted in Number In).
+    A temporary batch's members re-enter WIP on Split. With Save Criterion Sum/Product numeric attributes are summed /
+    multiplied; time attributes come from the last member.
+18. Dispose with "Record Entity Statistics" off still counts Number Out but records no time statistics.
+    Record type "Entity Statistics" records the entity's time statistics without disposing it.
+19. N-Way Decide exits are named cond0, cond1, ... and else (2-Way: true / false).
+20. Half Width is reported only with 2 or more replications ("(Insufficient)" otherwise); Arena additionally
+    estimates it from batch means within one replication.
+21. Histograms (Tally observations) and frequencies (time at each value of a variable with Report Statistics) are
+    pooled over replications and shown in the report (Arena: Output Analyzer / Statistic module Frequency).
+22. Replication Length "Infinite" (0) ends a replication when no events remain, or by the terminating condition.
+23. Runs on the server are limited to 45 s and 20 million events per replication (Vercel function limit).
+24. Variable initial values for arrays are given as a comma-separated list, filled row by row; missing elements are 0.
 

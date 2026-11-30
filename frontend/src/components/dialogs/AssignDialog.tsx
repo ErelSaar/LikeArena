@@ -75,13 +75,15 @@ export default function AssignDialog({ config, onSave, onClose }: Props) {
                 <td style={{ border: '1px solid #ccc', padding: 0 }}>
                   <input
                     style={{ width: '100%', border: 'none', fontSize: 11, padding: '1px 2px' }}
-                    value={a.attributeName ?? a.variableName ?? ''}
+                    value={a.type === 'Variable' ? (a.variableName ?? '') : (a.attributeName ?? '')}
+                    disabled={a.type === 'Entity Type' || a.type === 'Picture'}
                     onChange={e => updateAssignment(i, {
                       ...a,
-                      attributeName: a.type === 'Attribute' ? e.target.value : undefined,
+                      attributeName: a.type === 'Attribute' || a.type === 'Other' ? e.target.value : undefined,
                       variableName: a.type === 'Variable' ? e.target.value : undefined,
                     })}
-                    placeholder={a.type === 'Attribute' ? 'Attribute name' : a.type === 'Variable' ? 'Variable name' : ''}
+                    placeholder={a.type === 'Attribute' ? 'Attribute name' : a.type === 'Variable' ? 'Variable name, e.g. Total or Bins(2)'
+                      : a.type === 'Other' ? 'Attribute or variable(index)' : '-'}
                   />
                 </td>
                 <td style={{ border: '1px solid #ccc', padding: 0 }}>
@@ -89,7 +91,7 @@ export default function AssignDialog({ config, onSave, onClose }: Props) {
                     style={{ width: '100%', border: 'none', fontSize: 11, padding: '1px 2px' }}
                     value={a.value}
                     onChange={e => updateAssignment(i, { ...a, value: e.target.value })}
-                    placeholder="Expression or value"
+                    placeholder={a.type === 'Entity Type' ? 'New entity type' : a.type === 'Picture' ? 'Picture name' : 'Expression, e.g. TNOW or x + 1'}
                   />
                 </td>
                 <td style={{ border: '1px solid #ccc', padding: 0, textAlign: 'center' }}>

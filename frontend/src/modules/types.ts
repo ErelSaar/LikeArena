@@ -207,7 +207,10 @@ export interface ResourceData {
 
 export interface VariableData {
   name: string;
+  /** One value, or a comma-separated list for arrays (row by row). */
   initialValue: number | string;
+  /** Arena "Report Statistics": time-average, min and max of a scalar variable. */
+  reportStatistics?: boolean;
   rows?: number;
   columns?: number;
 }
@@ -280,8 +283,13 @@ export interface ArenaEdge {
 
 export interface RunSetup {
   replications: number;
+  /** Replication length in `timeUnit`. */
   replicationLength: number;
   timeUnit: TimeUnit;
+  /** Units in which statistics are reported (Arena "Base Time Units"). Defaults to `timeUnit`. */
+  baseTimeUnit?: TimeUnit;
+  /** Random number seed; the same seed reproduces the same results. */
+  seed?: number;
   warmupPeriod: number;
   hoursPerDay: number;
   terminateByCondition: boolean;
