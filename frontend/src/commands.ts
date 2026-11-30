@@ -1,0 +1,210 @@
+// Application commands. Menus, toolbars, keyboard shortcuts and context menus
+// all call these, so every entry point behaves identically.
+
+import { useModelStore } from './store/modelStore';
+import { useUIStore, type DialogType } from './store/uiStore';
+import { parseModelFile, serializeModel, suggestedFileName, ModelFileError } from './persistence/modelFile';
+import {
+  supportsFileSystemAccess, getCurrentHandle, setCurrentHandle,
+  pickSaveHandle, writeToHandle, downloadText, pickOpenFile, readHandle, type OpenedFile,
+} from './persistence/fileAccess';
+import {
+  addRecentFile, clearAutosave, getRecentHandle, removeRecentFile, readAutosave,
+} from './persistence/session';
+
+const model = () => useModelStore.getState();
+const ui = () => useUIStore.getState();
+const status = (msg: string) => ui().setStatusMessage(msg);
+
+function documentName(): string {
+  const s = model();
+  return s.fileName ?? (s.model.metadata.title || 'Untitled Model');
+}
+
+async function showError(title: string, message: string) {
+  await ui().showMessageBox({ title, message, buttons: ['OK'], icon: 'error' });
+}
+
+// --- File ---------------------------------------------------------------------
+
+async function writeDocument(saveAs: boolean): Promise<boolean> {
+  const s = model();
+  const text = serializeModel(s.model);
+  const suggested = suggestedFileName(s.model, s.fileName);
+
+  if (!supportsFileSystemAccess()) {
+    downloadText(suggested, text);
+    model().markSaved(suggested);
+    status(`Saved "${suggested}" to your Downloads folder.`);
+    return true;
+  }
+
+  let handle = saveAs ? null : getCurrentHandle();
+  if (!handle) {
+    handle = await pickSaveHandle(suggested);
+    if (!handle) { status('Save cancelled.'); return false; }
+  }
+  try {
+    await writeToHandle(handle, text);
+  } catch (e) {
+    await showError('Save Failed', `Could not save "${handle.name}".\n\n${e instanceof Error ? e.message : String(e)}`);
+    return false;
+  }
+  setCurrentHandle(handle);
+  model().markSaved(handle.name);
+  addRecentFile(handle).catch(() => undefined);
+  status(`Saved "${handle.name}".`);
+  return true;
+}
+
+export const saveModel = () => writeDocument(false);
+export const saveModelAs = () => writeDocument(true);
+
+/**
+ * If there are unsaved changes, asks "Save changes?" like Arena.
+ * Resolves true when it is OK to discard/replace the current document.
+ */
+export async function confirmDiscardChanges(): Promise<boolean> {
+  if (!model().isDirty) return true;
+  const answer = await ui().showMessageBox({
+    title: 'LikeArena',
+    message: `Save changes to "${documentName()}"?`,
+    buttons: ['Save', "Don't Save", 'Cancel'],
+    icon: 'question',
+  });
+  if (answer === 'Save') return saveModel();
+  return answer === "Don't Save";
+}
+
+export async function newModel(): Promise<void> {
+  if (!(await confirmDiscardChanges())) return;
+  model().newModel();
+  setCurrentHandle(null);
+  await clearAutosave();
+  status('New model created.');
+}
+
+function loadOpenedFile(opened: OpenedFile): boolean {
+  let parsed;
+  try {
+    parsed = parseModelFile(opened.text);
+  } catch (e) {
+    const msg = e instanceof ModelFileError ? e.message : String(e);
+    showError('Open Failed', `"${opened.name}" could not be opened.\n\n${msg}`);
+    return false;
+  }
+  model().loadModel(parsed.model, opened.name);
+  setCurrentHandle(opened.handle);
+  if (opened.handle) addRecentFile(opened.handle).catch(() => undefined);
+  clearAutosave();
+  status(parsed.warnings.length
+    ? `Opened "${opened.name}" with ${parsed.warnings.length} repair(s): ${parsed.warnings.join(' ')}`
+    : `Opened "${opened.name}".`);
+  return true;
+}
+
+export async function openModel(): Promise<void> {
+  if (!(await confirmDiscardChanges())) return;
+  let opened: OpenedFile | null;
+  try {
+    opened = await pickOpenFile();
+  } catch (e) {
+    await showError('Open Failed', e instanceof Error ? e.message : String(e));
+    return;
+  }
+  if (opened) loadOpenedFile(opened);
+}
+
+export async function openRecentFile(index: number): Promise<void> {
+  const handle = await getRecentHandle(index);
+  if (!handle) return;
+  if (!(await confirmDiscardChanges())) return;
+  try {
+    loadOpenedFile(await readHandle(handle));
+  } catch (e) {
+    await removeRecentFile(index);
+    await showError('Open Failed', `"${handle.name}" could not be opened and was removed from the recent files list.\n\n${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+let recoveryOffered = false;
+
+/** On start-up: offers to restore work that was never saved (crash / closed tab). */
+export async function offerRecovery(): Promise<void> {
+  // Once per page load (React StrictMode runs mount effects twice in dev).
+  if (recoveryOffered) return;
+  recoveryOffered = true;
+  const rec = await readAutosave();
+  if (!rec) return;
+  let parsed;
+  try {
+    parsed = parseModelFile(JSON.stringify(rec.model));
+  } catch {
+    await clearAutosave();
+    return;
+  }
+  const when = new Date(rec.savedAt).toLocaleString();
+  const answer = await ui().showMessageBox({
+    title: 'Recover Unsaved Model',
+    message: `LikeArena found unsaved changes to "${rec.fileName ?? (parsed.model.metadata.title || 'Untitled Model')}" from ${when}.\n\nDo you want to recover them?`,
+    buttons: ['Recover', 'Discard'],
+    icon: 'question',
+  });
+  if (answer === 'Recover') {
+    model().loadModel(parsed.model, rec.fileName, { dirty: true });
+    setCurrentHandle(rec.handle ?? null);
+    status('Unsaved changes recovered. Save to keep them.');
+  } else {
+    await clearAutosave();
+  }
+}
+
+// --- Edit -----------------------------------------------------------------------
+
+export function undo() {
+  const label = model().past.at(-1)?.label;
+  if (!label) return;
+  model().undo();
+  status(`Undo: ${label}`);
+}
+
+export function redo() {
+  const label = model().future.at(-1)?.label;
+  if (!label) return;
+  model().redo();
+  status(`Redo: ${label}`);
+}
+
+export function deleteSelection() {
+  const s = model();
+  if (!s.selectedNodeIds.length && !s.selectedEdgeIds.length) return;
+  s.deleteSelection();
+  status(model().past.at(-1)?.label ?? 'Deleted.');
+}
+
+export function cut() {
+  if (model().cutSelection()) status(model().past.at(-1)?.label ?? 'Cut.');
+}
+
+export function copy() {
+  const n = model().selectedNodeIds.length;
+  if (model().copySelection()) status(`Copied ${n} module${n === 1 ? '' : 's'}.`);
+}
+
+export function paste() {
+  if (model().paste()) status(model().past.at(-1)?.label ?? 'Pasted.');
+}
+
+export function duplicate() {
+  if (model().duplicateSelection()) status(model().past.at(-1)?.label ?? 'Duplicated.');
+}
+
+export function selectAll() {
+  model().selectAll();
+}
+
+export function openProperties(nodeId?: string) {
+  const id = nodeId ?? model().selectedNodeIds[0];
+  const node = model().model.nodes.find(n => n.id === id);
+  if (node) ui().openModuleDialog(node.type as DialogType, node.id);
+}

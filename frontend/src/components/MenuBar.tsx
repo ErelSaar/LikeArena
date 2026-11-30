@@ -1,51 +1,25 @@
 import { useState, useRef, useEffect } from 'react';
-import { useModelStore } from '../store/modelStore';
+import { useModelStore, selectUndoLabel, selectRedoLabel } from '../store/modelStore';
 import { useUIStore } from '../store/uiStore';
-import type { ArenaModel } from '../modules/types';
-
-interface MenuItem {
-  label?: string;
-  shortcut?: string;
-  action?: () => void;
-  separator?: boolean;
-  disabled?: boolean;
-  submenu?: MenuItem[];
-}
+import MenuList, { type MenuItem } from './MenuList';
+import { shortcut } from '../platform';
+import { supportsFileSystemAccess } from '../persistence/fileAccess';
+import * as cmd from '../commands';
 
 interface MenuDef {
   label: string;
   items: MenuItem[];
 }
 
-function DropdownMenu({ items, onClose }: { items: MenuItem[]; onClose: () => void }) {
-  return (
-    <div className="dropdown-menu">
-      {items.map((item, i) => {
-        if (item.separator) return <div key={i} className="dropdown-separator" />;
-        return (
-          <div
-            key={i}
-            className={`dropdown-item ${item.disabled ? 'disabled' : ''}`}
-            onClick={() => {
-              if (!item.disabled && item.action) {
-                item.action();
-                onClose();
-              }
-            }}
-          >
-            <span>{item.label}</span>
-            {item.shortcut && <span className="dropdown-shortcut">{item.shortcut}</span>}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 export default function MenuBar() {
   const [openMenu, setOpenMenu] = useState<string | null>(null);
-  const store = useModelStore();
   const ui = useUIStore();
+  const undoLabel = useModelStore(selectUndoLabel);
+  const redoLabel = useModelStore(selectRedoLabel);
+  const nodeCount = useModelStore(s => s.model.nodes.length);
+  const hasSelection = useModelStore(s => s.selectedNodeIds.length > 0);
+  const hasAnySelection = useModelStore(s => s.selectedNodeIds.length + s.selectedEdgeIds.length > 0);
+  const hasClipboard = useModelStore(s => !!s.clipboard?.nodes.length);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -58,77 +32,48 @@ export default function MenuBar() {
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
-  const saveModel = () => {
-    const json = JSON.stringify(store.model, null, 2);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${store.model.metadata.title || 'model'}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    store.markClean();
-    ui.setStatusMessage('Model saved.');
-  };
-
-  const loadModel = () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.json';
-    input.onchange = (e) => {
-      const file = (e.target as HTMLInputElement).files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        try {
-          const model = JSON.parse(ev.target?.result as string) as ArenaModel;
-          store.loadModel(model);
-          ui.setStatusMessage(`Opened: ${model.metadata?.title || file.name}`);
-        } catch {
-          alert('Failed to parse model file. Please check the file format.');
-        }
-      };
-      reader.readAsText(file);
-    };
-    input.click();
-  };
+  const recentItems: MenuItem[] = supportsFileSystemAccess() && ui.recentFiles.length
+    ? [{ separator: true }, ...ui.recentFiles.map((f, i) => ({
+        label: `${i + 1}  ${f.name}`,
+        action: () => { cmd.openRecentFile(i); },
+      }))]
+    : [];
 
   const menus: MenuDef[] = [
     {
       label: 'File',
       items: [
-        { label: 'New', shortcut: 'Ctrl+N', action: () => { store.newModel(); ui.setStatusMessage('New model created.'); } },
-        { label: 'Open...', shortcut: 'Ctrl+O', action: loadModel },
-        { label: 'Save', shortcut: 'Ctrl+S', action: saveModel },
-        { label: 'Save As...', action: saveModel },
+        { label: 'New', shortcut: 'Ctrl+N', action: () => { cmd.newModel(); } },
+        { label: 'Open...', shortcut: shortcut('O'), action: () => { cmd.openModel(); } },
         { separator: true },
-        { label: 'Exit', action: () => window.close() },
+        { label: 'Save', shortcut: shortcut('S'), action: () => { cmd.saveModel(); } },
+        { label: 'Save As...', shortcut: shortcut('S', { shift: true }), action: () => { cmd.saveModelAs(); } },
+        ...recentItems,
       ],
     },
     {
       label: 'Edit',
       items: [
-        { label: 'Undo', shortcut: 'Ctrl+Z', action: () => store.undo(), disabled: store.historyIndex <= 0 },
-        { label: 'Redo', shortcut: 'Ctrl+Y', action: () => store.redo(), disabled: store.historyIndex >= store.history.length - 1 },
+        { label: undoLabel ? `Undo ${undoLabel}` : 'Undo', shortcut: shortcut('Z'), action: cmd.undo, disabled: !undoLabel },
+        { label: redoLabel ? `Redo ${redoLabel}` : 'Redo', shortcut: shortcut('Z', { shift: true }), action: cmd.redo, disabled: !redoLabel },
         { separator: true },
-        { label: 'Select All', shortcut: 'Ctrl+A', action: () => {
-          store.selectNodes(store.model.nodes.map(n => n.id));
-        }},
+        { label: 'Cut', shortcut: shortcut('X'), action: cmd.cut, disabled: !hasSelection },
+        { label: 'Copy', shortcut: shortcut('C'), action: cmd.copy, disabled: !hasSelection },
+        { label: 'Paste', shortcut: shortcut('V'), action: cmd.paste, disabled: !hasClipboard },
+        { label: 'Duplicate', shortcut: shortcut('D'), action: cmd.duplicate, disabled: !hasSelection },
+        { label: 'Delete', shortcut: 'Del', action: cmd.deleteSelection, disabled: !hasAnySelection },
         { separator: true },
-        { label: 'Delete', shortcut: 'Del', action: () => {
-          store.deleteNodes(store.selectedNodeIds);
-          store.deleteEdges(store.selectedEdgeIds);
-        }},
+        { label: 'Select All', shortcut: shortcut('A'), action: cmd.selectAll, disabled: nodeCount === 0 },
       ],
     },
     {
       label: 'View',
       items: [
-        { label: 'Project Bar', action: () => ui.setProjectBarVisible(!ui.projectBarVisible) },
-        { label: 'Spreadsheet View', action: () => ui.setSpreadsheetVisible(!ui.spreadsheetVisible) },
+        { label: 'Project Bar', checked: ui.projectBarVisible, action: () => ui.setProjectBarVisible(!ui.projectBarVisible) },
+        { label: 'Spreadsheet View', checked: ui.spreadsheetVisible, action: () => ui.setSpreadsheetVisible(!ui.spreadsheetVisible) },
         { separator: true },
-        { label: ui.showGrid ? '✓ Grid' : '  Grid', action: () => ui.setShowGrid(!ui.showGrid) },
-        { label: ui.snapToGrid ? '✓ Snap to Grid' : '  Snap to Grid', action: () => ui.setSnapToGrid(!ui.snapToGrid) },
+        { label: 'Grid', checked: ui.showGrid, action: () => ui.setShowGrid(!ui.showGrid) },
+        { label: 'Snap to Grid', checked: ui.snapToGrid, action: () => ui.setSnapToGrid(!ui.snapToGrid) },
       ],
     },
     {
@@ -151,13 +96,7 @@ export default function MenuBar() {
     {
       label: 'Object',
       items: [
-        { label: 'Properties', shortcut: 'Alt+Enter', action: () => {
-          const id = store.selectedNodeIds[0];
-          if (id) {
-            const node = store.model.nodes.find(n => n.id === id);
-            if (node) ui.openModuleDialog(node.type as Parameters<typeof ui.openModuleDialog>[0], id);
-          }
-        }},
+        { label: 'Properties...', shortcut: 'Alt+Enter', action: () => cmd.openProperties(), disabled: !hasSelection },
       ],
     },
     {
@@ -198,10 +137,11 @@ export default function MenuBar() {
           key={menu.label}
           className={`menu-item ${openMenu === menu.label ? 'active' : ''}`}
           onClick={() => setOpenMenu(openMenu === menu.label ? null : menu.label)}
+          onMouseEnter={() => { if (openMenu && openMenu !== menu.label) setOpenMenu(menu.label); }}
         >
           {menu.label}
           {openMenu === menu.label && (
-            <DropdownMenu items={menu.items} onClose={() => setOpenMenu(null)} />
+            <MenuList items={menu.items} onClose={() => setOpenMenu(null)} />
           )}
         </div>
       ))}

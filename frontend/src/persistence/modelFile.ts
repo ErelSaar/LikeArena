@@ -1,0 +1,218 @@
+import { z } from 'zod';
+import type { ArenaModel, ArenaNode, ArenaEdge, ModuleConfig, ModuleType, DataModules } from '../modules/types';
+import {
+  defaultModel, defaultRunSetup, defaultMetadata,
+  defaultCreate, defaultDispose, defaultProcess, defaultDecide,
+  defaultBatch, defaultSeparate, defaultAssign, defaultRecord,
+} from '../modules/defaults';
+
+// ---------------------------------------------------------------------------
+// LikeArena model file format
+//
+//   { "format": "likearena", "formatVersion": 2, "savedAt": "...", "model": {...} }
+//
+// Version 1 files (written before the envelope existed) are the bare model
+// object; they are migrated on open. Opening never trusts the file: it is
+// validated against a schema and normalised (missing fields get defaults) so
+// that an old or hand-edited file cannot crash the editor later.
+// ---------------------------------------------------------------------------
+
+export const FILE_FORMAT = 'likearena';
+export const FILE_FORMAT_VERSION = 2;
+export const FILE_EXTENSION = '.likearena';
+export const ACCEPTED_EXTENSIONS = ['.likearena', '.json'];
+
+export class ModelFileError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ModelFileError';
+  }
+}
+
+export interface ParsedModelFile {
+  model: ArenaModel;
+  /** Non-fatal problems that were repaired while opening. */
+  warnings: string[];
+}
+
+const MODULE_TYPES = ['Create', 'Dispose', 'Process', 'Decide', 'Batch', 'Separate', 'Assign', 'Record'] as const;
+
+const DEFAULT_CONFIG: Record<ModuleType, () => ModuleConfig> = {
+  Create: defaultCreate,
+  Dispose: defaultDispose,
+  Process: defaultProcess,
+  Decide: defaultDecide,
+  Batch: defaultBatch,
+  Separate: defaultSeparate,
+  Assign: defaultAssign,
+  Record: defaultRecord,
+};
+
+const nodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.enum(MODULE_TYPES),
+  position: z.object({ x: z.number(), y: z.number() }),
+  config: z.looseObject({ name: z.string().min(1, 'module name must not be empty') }),
+  label: z.string().optional(),
+});
+
+const edgeSchema = z.object({
+  id: z.string().min(1),
+  source: z.string().min(1),
+  target: z.string().min(1),
+  sourceHandle: z.string().nullish(),
+  targetHandle: z.string().nullish(),
+  label: z.string().optional(),
+});
+
+const namedRow = z.looseObject({ name: z.string().min(1, 'name must not be empty') });
+
+const modelSchema = z.object({
+  version: z.string().optional(),
+  metadata: z.looseObject({}).optional(),
+  runSetup: z.looseObject({}).optional(),
+  nodes: z.array(nodeSchema),
+  edges: z.array(edgeSchema),
+  dataModules: z.object({
+    entities: z.array(namedRow).optional(),
+    queues: z.array(namedRow).optional(),
+    resources: z.array(namedRow).optional(),
+    variables: z.array(namedRow).optional(),
+    schedules: z.array(namedRow).optional(),
+    sets: z.array(namedRow).optional(),
+  }).optional(),
+});
+
+const envelopeSchema = z.object({
+  format: z.literal(FILE_FORMAT),
+  formatVersion: z.number().int().positive(),
+  model: z.unknown(),
+});
+
+const DATA_ROW_DEFAULTS: { [K in keyof DataModules]: () => DataModules[K][number] } = {
+  entities: () => ({ name: '', picture: 'Person', initialPicture: 'Person' }),
+  queues: () => ({ name: '', type: 'FIFO', shared: false }),
+  resources: () => ({ name: '', type: 'Fixed Capacity', capacity: 1, costPerBusy: 0, costPerHour: 0, costPerUse: 0 }),
+  variables: () => ({ name: '', initialValue: 0 }),
+  schedules: () => ({ name: '', type: 'Capacity', timeUnits: 'Hours', durations: [] }),
+  sets: () => ({ name: '', type: 'Resource', members: [] }),
+};
+
+function formatZodError(error: z.ZodError): string {
+  const issue = error.issues[0];
+  const path = issue.path.length ? issue.path.join('.') : '(root)';
+  return `${path}: ${issue.message}`;
+}
+
+/** Serialises a model into the current file format. */
+export function serializeModel(model: ArenaModel): string {
+  return JSON.stringify({
+    format: FILE_FORMAT,
+    formatVersion: FILE_FORMAT_VERSION,
+    savedAt: new Date().toISOString(),
+    model,
+  }, null, 2);
+}
+
+/** Parses, migrates, validates and normalises the text of a model file. */
+export function parseModelFile(text: string): ParsedModelFile {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new ModelFileError('The file is not valid JSON, so it is not a LikeArena model.');
+  }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new ModelFileError('The file does not contain a LikeArena model.');
+  }
+
+  // --- Migration ---------------------------------------------------------
+  let modelData: unknown;
+  const obj = raw as Record<string, unknown>;
+  if ('format' in obj) {
+    const env = envelopeSchema.safeParse(obj);
+    if (!env.success) throw new ModelFileError(`Unrecognised file header (${formatZodError(env.error)}).`);
+    if (env.data.formatVersion > FILE_FORMAT_VERSION) {
+      throw new ModelFileError(
+        `This file was saved by a newer version of LikeArena (format ${env.data.formatVersion}); ` +
+        `this version reads up to format ${FILE_FORMAT_VERSION}.`);
+    }
+    modelData = env.data.model;
+  } else if ('nodes' in obj && 'edges' in obj) {
+    modelData = obj; // format 1: bare model object
+  } else {
+    throw new ModelFileError('The file does not contain a LikeArena model (no "nodes"/"edges").');
+  }
+
+  // --- Validation --------------------------------------------------------
+  const parsed = modelSchema.safeParse(modelData);
+  if (!parsed.success) {
+    throw new ModelFileError(`The model file is invalid at ${formatZodError(parsed.error)}.`);
+  }
+  const m = parsed.data;
+  const warnings: string[] = [];
+
+  const ids = new Set<string>();
+  for (const n of m.nodes) {
+    if (ids.has(n.id)) throw new ModelFileError(`The model file is invalid: module id "${n.id}" is used twice.`);
+    ids.add(n.id);
+  }
+
+  // --- Normalisation -----------------------------------------------------
+  const base = defaultModel();
+  const nodes: ArenaNode[] = m.nodes.map(n => ({
+    id: n.id,
+    type: n.type,
+    position: n.position,
+    config: { ...DEFAULT_CONFIG[n.type](), ...n.config } as ModuleConfig,
+    ...(n.label !== undefined ? { label: n.label } : {}),
+  }));
+
+  const edges: ArenaEdge[] = [];
+  const edgeIds = new Set<string>();
+  for (const e of m.edges) {
+    if (!ids.has(e.source) || !ids.has(e.target)) {
+      warnings.push(`Removed a connection that pointed to a missing module (${e.id}).`);
+      continue;
+    }
+    if (edgeIds.has(e.id)) {
+      warnings.push(`Removed a duplicate connection (${e.id}).`);
+      continue;
+    }
+    edgeIds.add(e.id);
+    edges.push({
+      id: e.id,
+      source: e.source,
+      target: e.target,
+      sourceHandle: e.sourceHandle ?? 'out',
+      targetHandle: e.targetHandle ?? 'in',
+      ...(e.label !== undefined ? { label: e.label } : {}),
+    });
+  }
+
+  const dm = m.dataModules;
+  const dataModules = {} as DataModules;
+  for (const kind of Object.keys(DATA_ROW_DEFAULTS) as (keyof DataModules)[]) {
+    const rows = dm?.[kind];
+    (dataModules as unknown as Record<string, unknown[]>)[kind] = rows === undefined
+      ? base.dataModules[kind]
+      : rows.map(r => ({ ...DATA_ROW_DEFAULTS[kind](), ...r }));
+  }
+
+  const model: ArenaModel = {
+    version: m.version ?? base.version,
+    metadata: { ...defaultMetadata(), ...(m.metadata ?? {}) } as ArenaModel['metadata'],
+    runSetup: { ...defaultRunSetup(), ...(m.runSetup ?? {}) } as ArenaModel['runSetup'],
+    nodes,
+    edges,
+    dataModules,
+  };
+  return { model, warnings };
+}
+
+/** Suggested file name for a model, e.g. "Bank Model.likearena". */
+export function suggestedFileName(model: ArenaModel, currentName: string | null): string {
+  if (currentName) return currentName;
+  const title = (model.metadata.title || 'Untitled Model').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'model';
+  return `${title}${FILE_EXTENSION}`;
+}

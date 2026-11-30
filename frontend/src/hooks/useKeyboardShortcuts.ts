@@ -1,0 +1,71 @@
+import { useEffect } from 'react';
+import { useUIStore } from '../store/uiStore';
+import { useModelStore } from '../store/modelStore';
+import * as cmd from '../commands';
+
+/** True when the key event should be left to a text field (native undo, typing). */
+export function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag === 'INPUT') {
+    const type = (target as HTMLInputElement).type;
+    return !['checkbox', 'radio', 'button', 'submit', 'range', 'color', 'file'].includes(type);
+  }
+  return false;
+}
+
+/**
+ * Global editor shortcuts (Arena + macOS conventions). Ctrl and Cmd are
+ * interchangeable. Editing shortcuts are ignored while typing in a field or
+ * while a dialog is open; file shortcuts always work so the browser's own
+ * "Save page" / "Open file" never appears.
+ */
+export function handleShortcut(e: KeyboardEvent): boolean {
+  const ui = useUIStore.getState();
+  if (ui.messageBox) return false;
+
+  const mod = e.metaKey || e.ctrlKey;
+  const key = e.key.toLowerCase();
+
+  // File commands
+  if (mod && !e.altKey) {
+    if (key === 's') { e.preventDefault(); if (!ui.openDialog) (e.shiftKey ? cmd.saveModelAs : cmd.saveModel)(); return true; }
+    if (key === 'o') { e.preventDefault(); if (!ui.openDialog) cmd.openModel(); return true; }
+    if (key === 'n' && e.ctrlKey) { e.preventDefault(); if (!ui.openDialog) cmd.newModel(); return true; }
+  }
+
+  if (ui.openDialog || isEditableTarget(e.target)) return false;
+
+  if (mod && !e.altKey) {
+    if (key === 'z' && !e.shiftKey) { e.preventDefault(); cmd.undo(); return true; }
+    if ((key === 'z' && e.shiftKey) || key === 'y') { e.preventDefault(); cmd.redo(); return true; }
+    if (key === 'a') { e.preventDefault(); cmd.selectAll(); return true; }
+    if (key === 'c') { e.preventDefault(); cmd.copy(); return true; }
+    if (key === 'x') { e.preventDefault(); cmd.cut(); return true; }
+    if (key === 'v') { e.preventDefault(); cmd.paste(); return true; }
+    if (key === 'd') { e.preventDefault(); cmd.duplicate(); return true; }
+    return false;
+  }
+
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    const s = useModelStore.getState();
+    if (s.selectedNodeIds.length || s.selectedEdgeIds.length) {
+      e.preventDefault();
+      cmd.deleteSelection();
+      return true;
+    }
+    return false;
+  }
+  if (e.key === 'Escape') { useModelStore.getState().clearSelection(); return true; }
+  if (e.key === 'Enter' && e.altKey) { e.preventDefault(); cmd.openProperties(); return true; }
+  return false;
+}
+
+export function useKeyboardShortcuts() {
+  useEffect(() => {
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, []);
+}

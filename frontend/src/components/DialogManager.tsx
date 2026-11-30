@@ -38,7 +38,7 @@ export default function DialogManager() {
       <RunSetupDialog
         runSetup={store.model.runSetup}
         metadata={store.model.metadata}
-        onSave={(rs, meta) => { store.updateRunSetup(rs); store.updateMetadata(meta); }}
+        onSave={(rs, meta) => store.updateRunSetupAndMetadata(rs, meta)}
         onClose={ui.closeDialog}
       />
     );

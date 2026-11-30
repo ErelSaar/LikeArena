@@ -16,8 +16,11 @@ Legend: [ ] Not started | [~] In progress | [x] Complete | [!] Known deviation
 | Status bar | [ ] | - | [ ] | [ ] | |
 | Grid and snap | [ ] | - | [ ] | [ ] | |
 | Zoom and pan | [ ] | - | [ ] | [ ] | |
-| Undo/Redo | [ ] | - | [ ] | [ ] | |
-| Save/Load model JSON | [ ] | - | [ ] | [ ] | |
+| Undo/Redo (one step per action, labels, drag/spreadsheet/run setup) | [x] | - | [x] | [x] | Phase A |
+| Save / Save As / Open (same file on disk, validation, migration) | [x] | - | [x] | [x] | Phase A; Safari/Firefox fall back to download [!] |
+| Unsaved-changes prompt, beforeunload, autosave + recovery, recent files | [x] | - | [x] | [x] | Phase A |
+| Selection, Delete/Backspace, connection delete, right-click menu | [x] | - | [x] | [x] | Phase A |
+| Cut / Copy / Paste / Duplicate with unique names | [x] | - | [x] | [x] | Phase A |
 | .gitignore and project scaffolding | [x] | - | - | [x] | |
 
 ## Phase 3: Core Simulation Engine

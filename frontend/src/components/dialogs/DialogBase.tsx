@@ -15,7 +15,15 @@ export default function DialogBase({ title, onClose, onOk, onHelp, children, wid
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
-      if (e.key === 'Enter') onOk();
+      // Enter = OK, except where Enter has its own meaning (new line in a
+      // textarea, opening a dropdown, pressing a focused button).
+      if (e.key === 'Enter' && !e.isComposing) {
+        const t = e.target as HTMLElement | null;
+        const tag = t?.tagName;
+        if (tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
+        e.preventDefault();
+        onOk();
+      }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);

@@ -168,3 +168,13 @@ in sections, OK/Cancel/Help buttons.
 3. No Crystal Reports integration; custom HTML/JSON reports instead.
 4. SIMAN Blocks/Elements: tracked separately, not in initial scope.
 5. No network-based multi-user sessions.
+6. Model files are JSON (`.likearena`, format envelope with version + migration), not Arena `.doe`.
+7. File > Save: Chrome/Edge write back to the same file on disk (File System Access API). Safari/Firefox have no such
+   API, so Save downloads a new copy to the Downloads folder and Recent Files is not shown there.
+8. Unsaved work is autosaved to the browser (IndexedDB) and offered for recovery on the next start; Arena has its own
+   auto-save/backup (`.doe` backup) instead.
+9. Cut/Copy/Paste use an in-app clipboard (modules cannot be pasted into another application or browser tab).
+10. File > New is Ctrl+N on every platform: browsers reserve Cmd+N on macOS for a new window.
+11. Canvas navigation follows browser conventions: scroll/trackpad pans, pinch or the zoom buttons zoom, drag on empty
+    space draws a selection box, middle-button drag pans. On macOS, Backspace deletes like Delete.
+

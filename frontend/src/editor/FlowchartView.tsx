@@ -1,8 +1,8 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ReactFlow, Background, Controls, MiniMap,
+  ReactFlow, Background, Controls, MiniMap, useReactFlow,
   type Connection, type Node, type Edge,
-  BackgroundVariant, type NodeChangeset, type EdgeChangeset,
+  BackgroundVariant, type NodeChangeset, type EdgeChangeset, SelectionMode,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 
@@ -17,7 +17,10 @@ import RecordNode from './nodes/RecordNode';
 
 import { useModelStore } from '../store/modelStore';
 import { useUIStore } from '../store/uiStore';
-import type { ArenaNode, ArenaEdge, ModuleType } from '../modules/types';
+import type { ModuleType } from '../modules/types';
+import MenuList, { type MenuItem } from '../components/MenuList';
+import { shortcut } from '../platform';
+import * as cmd from '../commands';
 
 const nodeTypes = {
   Create: CreateNode,
@@ -30,105 +33,189 @@ const nodeTypes = {
   Record: RecordNode,
 };
 
-function arenaToFlow(node: ArenaNode): Node {
-  return {
-    id: node.id,
-    type: node.type,
-    position: node.position,
-    data: { config: node.config },
-    selected: false,
-  };
-}
+const EDGE_MARKER = { type: 'arrowclosed' as const, width: 12, height: 12 };
 
-function arenaEdgeToFlow(edge: ArenaEdge): Edge {
-  return {
-    id: edge.id,
-    source: edge.source,
-    target: edge.target,
-    sourceHandle: edge.sourceHandle,
-    targetHandle: edge.targetHandle,
-    label: edge.label,
-    type: 'smoothstep',
-    markerEnd: { type: 'arrowclosed' as const, width: 12, height: 12 },
-  };
+interface ContextMenuState {
+  x: number;
+  y: number;
+  target: 'node' | 'edge' | 'pane';
 }
 
 export default function FlowchartView() {
-  const modelStore = useModelStore();
-  const ui = useUIStore();
-  const reactFlowWrapper = useRef<HTMLDivElement>(null);
+  const nodes = useModelStore(s => s.model.nodes);
+  const edges = useModelStore(s => s.model.edges);
+  const selectedNodeIds = useModelStore(s => s.selectedNodeIds);
+  const selectedEdgeIds = useModelStore(s => s.selectedEdgeIds);
+  const hasClipboard = useModelStore(s => !!s.clipboard?.nodes.length);
+  const snapToGrid = useUIStore(s => s.snapToGrid);
+  const gridSize = useUIStore(s => s.gridSize);
+  const showGrid = useUIStore(s => s.showGrid);
+  const documentId = useModelStore(s => s.documentId);
+  const { screenToFlowPosition, fitView, setViewport } = useReactFlow();
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
 
-  const flowNodes = modelStore.model.nodes.map(arenaToFlow);
-  const flowEdges = modelStore.model.edges.map(arenaEdgeToFlow);
+  // Selection is part of what React Flow renders, so it must be passed in:
+  // without `selected`, clicks never "stick" and Delete has nothing to delete.
+  const flowNodes = useMemo<Node[]>(() => {
+    const sel = new Set(selectedNodeIds);
+    return nodes.map(n => ({
+      id: n.id,
+      type: n.type,
+      position: n.position,
+      data: { config: n.config },
+      selected: sel.has(n.id),
+    }));
+  }, [nodes, selectedNodeIds]);
+
+  const flowEdges = useMemo<Edge[]>(() => {
+    const sel = new Set(selectedEdgeIds);
+    return edges.map(e => ({
+      id: e.id,
+      source: e.source,
+      target: e.target,
+      sourceHandle: e.sourceHandle,
+      targetHandle: e.targetHandle,
+      label: e.label,
+      type: 'smoothstep',
+      markerEnd: EDGE_MARKER,
+      selected: sel.has(e.id),
+      style: sel.has(e.id) ? { stroke: '#0078d4', strokeWidth: 2 } : undefined,
+    }));
+  }, [edges, selectedEdgeIds]);
 
   const onNodesChange = useCallback((changes: NodeChangeset<Node>) => {
-    for (const change of changes) {
-      if (change.type === 'position' && change.position) {
-        modelStore.updateNodePosition(change.id, change.position);
-      }
-      if (change.type === 'remove') {
-        modelStore.deleteNodes([change.id]);
-      }
-      if (change.type === 'select') {
-        if (change.selected) {
-          modelStore.selectNodes([change.id]);
-        }
-      }
-    }
-  }, [modelStore]);
+    const store = useModelStore.getState();
+    const moves = changes.getByType('position')
+      .filter(c => c.position)
+      .map(c => ({ id: c.id, position: c.position! }));
+    if (moves.length) store.moveNodesTransient(moves);
+    const sel = changes.getByType('select');
+    if (sel.length) store.applySelectionChanges('node', sel);
+    // 'remove' changes are not produced: deletion is handled by our own
+    // keyboard shortcut so that it is a single undoable step.
+  }, []);
 
   const onEdgesChange = useCallback((changes: EdgeChangeset<Edge>) => {
-    for (const change of changes) {
-      if (change.type === 'remove') {
-        modelStore.deleteEdges([change.id]);
-      }
-    }
-  }, [modelStore]);
+    const sel = changes.getByType('select');
+    if (sel.length) useModelStore.getState().applySelectionChanges('edge', sel);
+  }, []);
 
   const onConnect = useCallback((connection: Connection) => {
     if (!connection.source || !connection.target) return;
-    modelStore.addEdge({
+    useModelStore.getState().addEdge({
       source: connection.source,
       target: connection.target,
       sourceHandle: connection.sourceHandle ?? 'out',
       targetHandle: connection.targetHandle ?? 'in',
     });
-  }, [modelStore]);
+  }, []);
+
+  const onDragGestureStart = useCallback(() => useModelStore.getState().beginTransaction(), []);
+  const onDragGestureStop = useCallback((_e: unknown, _n: unknown, dragged?: Node[]) => {
+    const n = dragged?.length ?? useModelStore.getState().selectedNodeIds.length;
+    useModelStore.getState().endTransaction(n > 1 ? `Move ${n} modules` : 'Move module');
+  }, []);
+  const onSelectionDragStop = useCallback((_e: unknown, dragged: Node[]) => {
+    const n = dragged.length;
+    useModelStore.getState().endTransaction(n > 1 ? `Move ${n} modules` : 'Move module');
+  }, []);
 
   const onNodeDoubleClick = useCallback((_event: React.MouseEvent, node: Node) => {
-    const type = node.type as ModuleType;
-    ui.openModuleDialog(type as Parameters<typeof ui.openModuleDialog>[0], node.id);
-  }, [ui]);
+    cmd.openProperties(node.id);
+  }, []);
 
   const onDrop = useCallback((event: React.DragEvent) => {
     event.preventDefault();
     const type = event.dataTransfer.getData('application/likarena-module') as ModuleType;
-    if (!type || !reactFlowWrapper.current) return;
-
-    const rect = reactFlowWrapper.current.getBoundingClientRect();
-    const position = {
-      x: event.clientX - rect.left,
-      y: event.clientY - rect.top,
-    };
-    if (ui.snapToGrid) {
-      const g = ui.gridSize;
-      position.x = Math.round(position.x / g) * g;
-      position.y = Math.round(position.y / g) * g;
+    if (!type) return;
+    // Convert from screen to canvas coordinates so the module lands under the
+    // cursor at any zoom / pan.
+    const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+    if (snapToGrid) {
+      position.x = Math.round(position.x / gridSize) * gridSize;
+      position.y = Math.round(position.y / gridSize) * gridSize;
     }
-
-    modelStore.addNode(type, position);
-    ui.setStatusMessage(`Added ${type} module`);
-  }, [modelStore, ui]);
+    const node = useModelStore.getState().addNode(type, position);
+    useUIStore.getState().setStatusMessage(`Added ${node.config.name}`);
+    wrapperRef.current?.focus();
+  }, [screenToFlowPosition, snapToGrid, gridSize]);
 
   const onDragOver = useCallback((event: React.DragEvent) => {
     event.preventDefault();
     event.dataTransfer.dropEffect = 'copy';
   }, []);
 
+  // When a document is opened (or a new one started), frame it like Arena:
+  // fit the model on screen but never zoom in past 100%.
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      if (useModelStore.getState().model.nodes.length) fitView({ padding: 0.15, maxZoom: 1 });
+      else setViewport({ x: 0, y: 0, zoom: 1 });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [documentId, fitView, setViewport]);
+
+  // --- Context menu -------------------------------------------------------
+  const openMenu = (event: React.MouseEvent | MouseEvent, target: ContextMenuState['target']) => {
+    event.preventDefault();
+    const rect = wrapperRef.current?.getBoundingClientRect();
+    setMenu({ x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0), target });
+  };
+
+  const onNodeContextMenu = useCallback((event: React.MouseEvent, node: Node) => {
+    const s = useModelStore.getState();
+    if (!s.selectedNodeIds.includes(node.id)) s.setSelection([node.id], []);
+    openMenu(event, 'node');
+  }, []);
+
+  const onEdgeContextMenu = useCallback((event: React.MouseEvent, edge: Edge) => {
+    const s = useModelStore.getState();
+    if (!s.selectedEdgeIds.includes(edge.id)) s.setSelection([], [edge.id]);
+    openMenu(event, 'edge');
+  }, []);
+
+  const onPaneContextMenu = useCallback((event: React.MouseEvent | MouseEvent) => {
+    useModelStore.getState().clearSelection();
+    openMenu(event, 'pane');
+  }, []);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('mousedown', close);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('blur', close);
+    return () => {
+      window.removeEventListener('mousedown', close);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('blur', close);
+    };
+  }, [menu]);
+
+  const menuItems: MenuItem[] = menu?.target === 'node' ? [
+    { label: 'Properties...', action: () => cmd.openProperties() },
+    { separator: true },
+    { label: 'Cut', shortcut: shortcut('X'), action: cmd.cut },
+    { label: 'Copy', shortcut: shortcut('C'), action: cmd.copy },
+    { label: 'Paste', shortcut: shortcut('V'), action: cmd.paste, disabled: !hasClipboard },
+    { label: 'Duplicate', shortcut: shortcut('D'), action: cmd.duplicate },
+    { separator: true },
+    { label: 'Delete', shortcut: 'Del', action: cmd.deleteSelection },
+  ] : menu?.target === 'edge' ? [
+    { label: 'Delete', shortcut: 'Del', action: cmd.deleteSelection },
+  ] : [
+    { label: 'Paste', shortcut: shortcut('V'), action: cmd.paste, disabled: !hasClipboard },
+    { label: 'Select All', shortcut: shortcut('A'), action: cmd.selectAll, disabled: nodes.length === 0 },
+  ];
+
   return (
     <div
-      ref={reactFlowWrapper}
-      style={{ width: '100%', height: '100%', background: 'white' }}
+      ref={wrapperRef}
+      tabIndex={-1}
+      data-testid="flowchart"
+      style={{ width: '100%', height: '100%', background: 'white', position: 'relative', outline: 'none' }}
       onDrop={onDrop}
       onDragOver={onDragOver}
     >
@@ -139,24 +226,33 @@ export default function FlowchartView() {
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         onNodeDoubleClick={onNodeDoubleClick}
+        onNodeDragStart={onDragGestureStart}
+        onNodeDragStop={onDragGestureStop}
+        onSelectionDragStart={onDragGestureStart}
+        onSelectionDragStop={onSelectionDragStop}
+        onNodeContextMenu={onNodeContextMenu}
+        onEdgeContextMenu={onEdgeContextMenu}
+        onPaneContextMenu={onPaneContextMenu}
+        onSelectionContextMenu={(e) => openMenu(e, 'node')}
         nodeTypes={nodeTypes}
-        snapToGrid={ui.snapToGrid}
-        snapGrid={[ui.gridSize, ui.gridSize]}
-        fitView
-        deleteKeyCode="Delete"
-        multiSelectionKeyCode="Shift"
-        defaultEdgeOptions={{
-          type: 'smoothstep',
-          markerEnd: { type: 'arrowclosed' as const, width: 12, height: 12 },
-        }}
+        snapToGrid={snapToGrid}
+        snapGrid={[gridSize, gridSize]}
+        defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+        minZoom={0.1}
+        // Arena-style canvas: drag on empty space draws a selection box,
+        // scroll/trackpad pans, pinch or the zoom buttons zoom.
+        selectionOnDrag
+        selectionMode={SelectionMode.Partial}
+        panOnDrag={[1]}
+        panOnScroll
+        zoomOnScroll={false}
+        deleteKeyCode={null}
+        selectionKeyCode={null}
+        multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
+        defaultEdgeOptions={{ type: 'smoothstep', markerEnd: EDGE_MARKER }}
       >
-        {ui.showGrid && (
-          <Background
-            variant={BackgroundVariant.Dots}
-            gap={ui.gridSize}
-            size={1}
-            color="#d0d0d0"
-          />
+        {showGrid && (
+          <Background variant={BackgroundVariant.Dots} gap={gridSize} size={1} color="#d0d0d0" />
         )}
         <Controls showInteractive={false} style={{ bottom: 8, right: 8, left: 'auto' }} />
         <MiniMap
@@ -165,6 +261,13 @@ export default function FlowchartView() {
           maskColor="rgba(200,200,200,0.4)"
         />
       </ReactFlow>
+      {menu && (
+        <MenuList
+          items={menuItems}
+          onClose={() => setMenu(null)}
+          style={{ position: 'absolute', left: menu.x, top: menu.y, zIndex: 1000 }}
+        />
+      )}
     </div>
   );
 }

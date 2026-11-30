@@ -1,7 +1,8 @@
-import { useModelStore } from '../store/modelStore';
+import { useModelStore, selectUndoLabel, selectRedoLabel } from '../store/modelStore';
 import { useUIStore } from '../store/uiStore';
 import { useRunStore } from '../store/runStore';
-import type { ArenaModel } from '../modules/types';
+import { shortcut } from '../platform';
+import * as cmd from '../commands';
 
 function ToolbarBtn({ title, onClick, disabled, active, children }: {
   title: string;
@@ -23,47 +24,12 @@ function ToolbarBtn({ title, onClick, disabled, active, children }: {
 }
 
 function StandardToolbar() {
-  const store = useModelStore();
-  const ui = useUIStore();
-
-  const saveModel = () => {
-    const json = JSON.stringify(store.model, null, 2);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${store.model.metadata.title || 'model'}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    store.markClean();
-    ui.setStatusMessage('Model saved.');
-  };
-
-  const loadModel = () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.json';
-    input.onchange = (e) => {
-      const file = (e.target as HTMLInputElement).files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        try {
-          const model = JSON.parse(ev.target?.result as string) as ArenaModel;
-          store.loadModel(model);
-          ui.setStatusMessage(`Opened: ${model.metadata?.title || file.name}`);
-        } catch {
-          alert('Failed to parse model file.');
-        }
-      };
-      reader.readAsText(file);
-    };
-    input.click();
-  };
+  const undoLabel = useModelStore(selectUndoLabel);
+  const redoLabel = useModelStore(selectRedoLabel);
 
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-      <ToolbarBtn title="New (Ctrl+N)" onClick={() => { store.newModel(); ui.setStatusMessage('New model.'); }}>
+      <ToolbarBtn title="New (Ctrl+N)" onClick={() => { cmd.newModel(); }}>
         {/* New icon */}
         <svg width={14} height={14} viewBox="0 0 14 14">
           <rect x={1} y={1} width={9} height={12} fill="white" stroke="#333" strokeWidth={1} />
@@ -71,12 +37,12 @@ function StandardToolbar() {
           <path d="M 7 1 L 10 4" fill="none" stroke="#333" strokeWidth={1} />
         </svg>
       </ToolbarBtn>
-      <ToolbarBtn title="Open (Ctrl+O)" onClick={loadModel}>
+      <ToolbarBtn title={`Open (${shortcut('O')})`} onClick={() => { cmd.openModel(); }}>
         <svg width={14} height={14} viewBox="0 0 14 14">
           <path d="M 1 4 L 1 13 L 13 13 L 13 6 L 7 6 L 5 4 Z" fill="#f0c040" stroke="#888" strokeWidth={1} />
         </svg>
       </ToolbarBtn>
-      <ToolbarBtn title="Save (Ctrl+S)" onClick={saveModel} disabled={!store.isDirty}>
+      <ToolbarBtn title={`Save (${shortcut('S')})`} onClick={() => { cmd.saveModel(); }}>
         <svg width={14} height={14} viewBox="0 0 14 14">
           <rect x={1} y={1} width={12} height={12} fill="#6080c0" stroke="#333" strokeWidth={1} />
           <rect x={3} y={1} width={6} height={4} fill="#e0e8f0" stroke="#333" strokeWidth={0.5} />
@@ -86,13 +52,13 @@ function StandardToolbar() {
 
       <span className="toolbar-separator" />
 
-      <ToolbarBtn title="Undo (Ctrl+Z)" onClick={() => store.undo()} disabled={store.historyIndex <= 0}>
+      <ToolbarBtn title={undoLabel ? `Undo ${undoLabel} (${shortcut('Z')})` : 'Undo'} onClick={cmd.undo} disabled={!undoLabel}>
         <svg width={14} height={14} viewBox="0 0 14 14">
           <path d="M 7 3 C 4 3 2 5 2 7 C 2 9 4 11 7 11 L 7 9 C 5 9 4 8 4 7 C 4 6 5 5 7 5 C 9 5 10 6 10 7 L 8 7 L 11 10 L 14 7 L 12 7 C 12 5 10 3 7 3 Z"
             fill="#333" />
         </svg>
       </ToolbarBtn>
-      <ToolbarBtn title="Redo (Ctrl+Y)" onClick={() => store.redo()} disabled={store.historyIndex >= store.history.length - 1}>
+      <ToolbarBtn title={redoLabel ? `Redo ${redoLabel} (${shortcut('Z', { shift: true })})` : 'Redo'} onClick={cmd.redo} disabled={!redoLabel}>
         <svg width={14} height={14} viewBox="0 0 14 14">
           <path d="M 7 3 C 10 3 12 5 12 7 C 12 9 10 11 7 11 L 7 9 C 9 9 10 8 10 7 C 10 6 9 5 7 5 C 5 5 4 6 4 7 L 6 7 L 3 10 L 0 7 L 2 7 C 2 5 4 3 7 3 Z"
             fill="#333" />
@@ -133,7 +99,7 @@ function RunToolbar() {
       run.setEvents(result.events || []);
       run.setStatus('complete');
       ui.setStatusMessage('Simulation complete.');
-    } catch (e) {
+    } catch {
       const msg = 'Backend not reachable. Start the Python backend (cd backend && uvicorn app.main:app).';
       run.setError(msg);
       run.setStatus('error');

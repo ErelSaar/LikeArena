@@ -1,365 +1,434 @@
-import { useState } from 'react';
-import { useModelStore } from '../store/modelStore';
+import { useRef, useState } from 'react';
+import { useModelStore, type DataRow } from '../store/modelStore';
 import { useUIStore, type SpreadsheetTab } from '../store/uiStore';
-import type {
-  EntityData, ResourceData, QueueData, VariableData
-} from '../modules/types';
+import type { ArenaModel } from '../modules/types';
+import { findReferences, DATA_KIND_LABEL, type DataKind } from '../modules/references';
+import { nextNumberedName } from '../modules/naming';
+import DialogBase from './dialogs/DialogBase';
+
+// ---------------------------------------------------------------------------
+// Arena-style spreadsheet for the data modules. One generic sheet driven by
+// column definitions. Cells commit to the model on Enter / Tab / blur (one
+// undo step per edited cell); Escape cancels. Rows are deleted with the ✕
+// button or the Delete key on a selected row, with a warning when the row is
+// still referenced by a module.
+// ---------------------------------------------------------------------------
 
 const TABS: SpreadsheetTab[] = ['Entity', 'Queue', 'Resource', 'Variable', 'Schedule', 'Set'];
 
-// --- Entity Spreadsheet ---
-function EntitySheet() {
-  const store = useModelStore();
-  const entities = store.model.dataModules.entities;
-  const [editingCell, setEditingCell] = useState<{ row: number; col: string } | null>(null);
+const TIME_UNITS = ['Seconds', 'Minutes', 'Hours', 'Days'];
 
-  const handleEdit = (row: number, col: keyof EntityData, value: string) => {
-    const updated = { ...entities[row], [col]: value };
-    store.updateEntity(row, updated);
-  };
-
-  const addRow = () => {
-    const n = entities.length + 1;
-    store.addEntity({ name: `Entity ${n}`, picture: 'Person', initialPicture: 'Person' });
-  };
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div style={{ overflowY: 'auto', flex: 1 }}>
-        <table className="spreadsheet-table">
-          <thead>
-            <tr>
-              <th style={{ width: 20 }}>#</th>
-              <th style={{ minWidth: 120 }}>Name</th>
-              <th style={{ minWidth: 100 }}>Picture</th>
-              <th style={{ minWidth: 100 }}>Initial Picture</th>
-            </tr>
-          </thead>
-          <tbody>
-            {entities.map((e, i) => (
-              <tr key={i}>
-                <td style={{ color: '#888', textAlign: 'center' }}>{i + 1}</td>
-                <EditableCell value={e.name} editing={editingCell?.row === i && editingCell?.col === 'name'}
-                  onEdit={() => setEditingCell({ row: i, col: 'name' })}
-                  onChange={v => handleEdit(i, 'name', v)}
-                  onBlur={() => setEditingCell(null)} />
-                <EditableCell value={e.picture} editing={editingCell?.row === i && editingCell?.col === 'picture'}
-                  onEdit={() => setEditingCell({ row: i, col: 'picture' })}
-                  onChange={v => handleEdit(i, 'picture', v)}
-                  onBlur={() => setEditingCell(null)} />
-                <EditableCell value={e.initialPicture} editing={editingCell?.row === i && editingCell?.col === 'initialPicture'}
-                  onEdit={() => setEditingCell({ row: i, col: 'initialPicture' })}
-                  onChange={v => handleEdit(i, 'initialPicture', v)}
-                  onBlur={() => setEditingCell(null)} />
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div style={{ padding: '2px 4px', borderTop: '1px solid #ccc', background: 'var(--chrome-bg)' }}>
-        <button className="dialog-btn" onClick={addRow} style={{ fontSize: 10, padding: '1px 8px' }}>+ Add Row</button>
-      </div>
-    </div>
-  );
+interface ListColumn {
+  key: string;
+  label: string;
+  kind: 'text' | 'number';
+  min?: number;
 }
 
-// --- Resource Spreadsheet ---
-function ResourceSheet() {
-  const store = useModelStore();
-  const resources = store.model.dataModules.resources;
-  const [editingCell, setEditingCell] = useState<{ row: number; col: string } | null>(null);
-
-  const handleEdit = (row: number, col: keyof ResourceData, value: string | number) => {
-    const updated = { ...resources[row], [col]: value };
-    store.updateResource(row, updated);
-  };
-
-  const addRow = () => {
-    const n = resources.length + 1;
-    store.addResource({ name: `Resource ${n}`, type: 'Fixed Capacity', capacity: 1, costPerBusy: 0, costPerHour: 0, costPerUse: 0 });
-  };
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div style={{ overflowY: 'auto', flex: 1 }}>
-        <table className="spreadsheet-table">
-          <thead>
-            <tr>
-              <th style={{ width: 20 }}>#</th>
-              <th style={{ minWidth: 120 }}>Name</th>
-              <th style={{ minWidth: 130 }}>Type</th>
-              <th style={{ minWidth: 70 }}>Capacity</th>
-              <th style={{ minWidth: 100 }}>Cost/Busy Hour</th>
-              <th style={{ minWidth: 100 }}>Cost/Hour</th>
-              <th style={{ minWidth: 100 }}>Cost/Use</th>
-            </tr>
-          </thead>
-          <tbody>
-            {resources.map((r, i) => (
-              <tr key={i}>
-                <td style={{ color: '#888', textAlign: 'center' }}>{i + 1}</td>
-                <EditableCell value={r.name} editing={editingCell?.row === i && editingCell?.col === 'name'}
-                  onEdit={() => setEditingCell({ row: i, col: 'name' })}
-                  onChange={v => handleEdit(i, 'name', v)}
-                  onBlur={() => setEditingCell(null)} />
-                <SelectCell value={r.type}
-                  options={['Fixed Capacity', 'Based on Schedule', 'Infinite Capacity']}
-                  onChange={v => handleEdit(i, 'type', v as ResourceData['type'])} />
-                <EditableCell value={String(r.capacity)} editing={editingCell?.row === i && editingCell?.col === 'capacity'}
-                  onEdit={() => setEditingCell({ row: i, col: 'capacity' })}
-                  onChange={v => handleEdit(i, 'capacity', Number(v) || 1)}
-                  onBlur={() => setEditingCell(null)} />
-                <EditableCell value={String(r.costPerBusy)} editing={editingCell?.row === i && editingCell?.col === 'costPerBusy'}
-                  onEdit={() => setEditingCell({ row: i, col: 'costPerBusy' })}
-                  onChange={v => handleEdit(i, 'costPerBusy', Number(v) || 0)}
-                  onBlur={() => setEditingCell(null)} />
-                <EditableCell value={String(r.costPerHour)} editing={editingCell?.row === i && editingCell?.col === 'costPerHour'}
-                  onEdit={() => setEditingCell({ row: i, col: 'costPerHour' })}
-                  onChange={v => handleEdit(i, 'costPerHour', Number(v) || 0)}
-                  onBlur={() => setEditingCell(null)} />
-                <EditableCell value={String(r.costPerUse)} editing={editingCell?.row === i && editingCell?.col === 'costPerUse'}
-                  onEdit={() => setEditingCell({ row: i, col: 'costPerUse' })}
-                  onChange={v => handleEdit(i, 'costPerUse', Number(v) || 0)}
-                  onBlur={() => setEditingCell(null)} />
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div style={{ padding: '2px 4px', borderTop: '1px solid #ccc', background: 'var(--chrome-bg)' }}>
-        <button className="dialog-btn" onClick={addRow} style={{ fontSize: 10, padding: '1px 8px' }}>+ Add Row</button>
-      </div>
-    </div>
-  );
+interface Column {
+  key: string;
+  label: string;
+  width: number;
+  kind: 'text' | 'name' | 'int' | 'number' | 'numberOrExpr' | 'select' | 'checkbox' | 'list';
+  min?: number;
+  options?: string[] | ((model: ArenaModel) => string[]);
+  /** For 'list' columns: columns of the sub-table edited in a dialog. */
+  listColumns?: ListColumn[];
+  newListRow?: () => Record<string, string | number>;
 }
 
-// --- Queue Spreadsheet ---
-function QueueSheet() {
-  const store = useModelStore();
-  const queues = store.model.dataModules.queues;
-  const [editingCell, setEditingCell] = useState<{ row: number; col: string } | null>(null);
-
-  const handleEdit = (row: number, col: keyof QueueData, value: string | boolean) => {
-    const updated = { ...queues[row], [col]: value };
-    store.updateQueue(row, updated);
-  };
-
-  const addRow = () => {
-    const n = queues.length + 1;
-    store.addQueue({ name: `Queue ${n}`, type: 'FIFO', shared: false });
-  };
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div style={{ overflowY: 'auto', flex: 1 }}>
-        <table className="spreadsheet-table">
-          <thead>
-            <tr>
-              <th style={{ width: 20 }}>#</th>
-              <th style={{ minWidth: 150 }}>Name</th>
-              <th style={{ minWidth: 180 }}>Type</th>
-              <th style={{ minWidth: 70 }}>Shared</th>
-            </tr>
-          </thead>
-          <tbody>
-            {queues.map((q, i) => (
-              <tr key={i}>
-                <td style={{ color: '#888', textAlign: 'center' }}>{i + 1}</td>
-                <EditableCell value={q.name} editing={editingCell?.row === i && editingCell?.col === 'name'}
-                  onEdit={() => setEditingCell({ row: i, col: 'name' })}
-                  onChange={v => handleEdit(i, 'name', v)}
-                  onBlur={() => setEditingCell(null)} />
-                <SelectCell value={q.type}
-                  options={['FIFO', 'LIFO', 'Lowest Attribute Value', 'Highest Attribute Value', 'Cyclical']}
-                  onChange={v => handleEdit(i, 'type', v as QueueData['type'])} />
-                <td>
-                  <input type="checkbox" checked={q.shared}
-                    onChange={e => handleEdit(i, 'shared', e.target.checked)} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div style={{ padding: '2px 4px', borderTop: '1px solid #ccc', background: 'var(--chrome-bg)' }}>
-        <button className="dialog-btn" onClick={addRow} style={{ fontSize: 10, padding: '1px 8px' }}>+ Add Row</button>
-      </div>
-    </div>
-  );
+interface SheetDef {
+  kind: DataKind;
+  columns: Column[];
+  newRow: (name: string) => DataRow;
 }
 
-// --- Variable Spreadsheet ---
-function VariableSheet() {
-  const store = useModelStore();
-  const variables = store.model.dataModules.variables;
-  const [editingCell, setEditingCell] = useState<{ row: number; col: string } | null>(null);
+const SHEETS: Record<SpreadsheetTab, SheetDef> = {
+  Entity: {
+    kind: 'entities',
+    columns: [
+      { key: 'name', label: 'Name', width: 140, kind: 'name' },
+      { key: 'initialPicture', label: 'Initial Picture', width: 110, kind: 'select', options: ['Person', 'Box', 'Report', 'Truck', 'Ball', 'Widget'] },
+    ],
+    newRow: name => ({ name, picture: 'Person', initialPicture: 'Person' }),
+  },
+  Queue: {
+    kind: 'queues',
+    columns: [
+      { key: 'name', label: 'Name', width: 150, kind: 'name' },
+      { key: 'type', label: 'Type', width: 170, kind: 'select', options: ['FIFO', 'LIFO', 'Lowest Attribute Value', 'Highest Attribute Value', 'Cyclical'] },
+      { key: 'attributeName', label: 'Attribute Name', width: 110, kind: 'text' },
+      { key: 'shared', label: 'Shared', width: 60, kind: 'checkbox' },
+    ],
+    newRow: name => ({ name, type: 'FIFO', shared: false }),
+  },
+  Resource: {
+    kind: 'resources',
+    columns: [
+      { key: 'name', label: 'Name', width: 130, kind: 'name' },
+      { key: 'type', label: 'Type', width: 140, kind: 'select', options: ['Fixed Capacity', 'Based on Schedule', 'Infinite Capacity'] },
+      { key: 'capacity', label: 'Capacity', width: 70, kind: 'int', min: 1 },
+      { key: 'scheduleName', label: 'Schedule Name', width: 110, kind: 'select', options: m => ['', ...m.dataModules.schedules.map(s => s.name)] },
+      { key: 'costPerBusy', label: 'Busy / Hour', width: 80, kind: 'number', min: 0 },
+      { key: 'costPerHour', label: 'Idle / Hour', width: 80, kind: 'number', min: 0 },
+      { key: 'costPerUse', label: 'Per Use', width: 70, kind: 'number', min: 0 },
+    ],
+    newRow: name => ({ name, type: 'Fixed Capacity', capacity: 1, costPerBusy: 0, costPerHour: 0, costPerUse: 0 }),
+  },
+  Variable: {
+    kind: 'variables',
+    columns: [
+      { key: 'name', label: 'Name', width: 150, kind: 'name' },
+      { key: 'rows', label: 'Rows', width: 60, kind: 'int', min: 1 },
+      { key: 'columns', label: 'Columns', width: 60, kind: 'int', min: 1 },
+      { key: 'initialValue', label: 'Initial Values', width: 120, kind: 'numberOrExpr' },
+    ],
+    newRow: name => ({ name, initialValue: 0 }),
+  },
+  Schedule: {
+    kind: 'schedules',
+    columns: [
+      { key: 'name', label: 'Name', width: 140, kind: 'name' },
+      { key: 'type', label: 'Type', width: 90, kind: 'select', options: ['Capacity', 'Arrival', 'Other'] },
+      { key: 'timeUnits', label: 'Time Units', width: 80, kind: 'select', options: TIME_UNITS },
+      {
+        key: 'durations', label: 'Durations', width: 110, kind: 'list',
+        listColumns: [
+          { key: 'value', label: 'Value', kind: 'number', min: 0 },
+          { key: 'duration', label: 'Duration', kind: 'number', min: 0 },
+        ],
+        newListRow: () => ({ value: 1, duration: 1 }),
+      },
+    ],
+    newRow: name => ({ name, type: 'Capacity', timeUnits: 'Hours', durations: [] }),
+  },
+  Set: {
+    kind: 'sets',
+    columns: [
+      { key: 'name', label: 'Name', width: 140, kind: 'name' },
+      { key: 'type', label: 'Type', width: 90, kind: 'select', options: ['Resource', 'Queue', 'Entity', 'Other'] },
+      {
+        key: 'members', label: 'Members', width: 110, kind: 'list',
+        listColumns: [{ key: 'name', label: 'Name', kind: 'text' }],
+        newListRow: () => ({ name: '' }),
+      },
+    ],
+    newRow: name => ({ name, type: 'Resource', members: [] }),
+  },
+};
 
-  const handleEdit = (row: number, col: keyof VariableData, value: string | number) => {
-    const updated = { ...variables[row], [col]: value };
-    store.updateVariable(row, updated);
-  };
+type RowRecord = Record<string, unknown>;
 
-  const addRow = () => {
-    const n = variables.length + 1;
-    store.addVariable({ name: `Variable ${n}`, initialValue: 0 });
-  };
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div style={{ overflowY: 'auto', flex: 1 }}>
-        <table className="spreadsheet-table">
-          <thead>
-            <tr>
-              <th style={{ width: 20 }}>#</th>
-              <th style={{ minWidth: 150 }}>Name</th>
-              <th style={{ minWidth: 120 }}>Initial Value</th>
-              <th style={{ minWidth: 60 }}>Rows</th>
-              <th style={{ minWidth: 60 }}>Columns</th>
-            </tr>
-          </thead>
-          <tbody>
-            {variables.map((v, i) => (
-              <tr key={i}>
-                <td style={{ color: '#888', textAlign: 'center' }}>{i + 1}</td>
-                <EditableCell value={v.name} editing={editingCell?.row === i && editingCell?.col === 'name'}
-                  onEdit={() => setEditingCell({ row: i, col: 'name' })}
-                  onChange={val => handleEdit(i, 'name', val)}
-                  onBlur={() => setEditingCell(null)} />
-                <EditableCell value={String(v.initialValue)} editing={editingCell?.row === i && editingCell?.col === 'initialValue'}
-                  onEdit={() => setEditingCell({ row: i, col: 'initialValue' })}
-                  onChange={val => handleEdit(i, 'initialValue', isNaN(Number(val)) ? val : Number(val))}
-                  onBlur={() => setEditingCell(null)} />
-                <EditableCell value={String(v.rows ?? 1)} editing={editingCell?.row === i && editingCell?.col === 'rows'}
-                  onEdit={() => setEditingCell({ row: i, col: 'rows' })}
-                  onChange={val => handleEdit(i, 'rows', Number(val) || 1)}
-                  onBlur={() => setEditingCell(null)} />
-                <EditableCell value={String(v.columns ?? 1)} editing={editingCell?.row === i && editingCell?.col === 'columns'}
-                  onEdit={() => setEditingCell({ row: i, col: 'columns' })}
-                  onChange={val => handleEdit(i, 'columns', Number(val) || 1)}
-                  onBlur={() => setEditingCell(null)} />
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div style={{ padding: '2px 4px', borderTop: '1px solid #ccc', background: 'var(--chrome-bg)' }}>
-        <button className="dialog-btn" onClick={addRow} style={{ fontSize: 10, padding: '1px 8px' }}>+ Add Row</button>
-      </div>
-    </div>
-  );
+/** Parses and validates a typed cell value. Returns an error message or the value. */
+function parseCell(col: Column, text: string, rows: RowRecord[], rowIndex: number): { value?: unknown; error?: string } {
+  const t = text.trim();
+  switch (col.kind) {
+    case 'name': {
+      if (!t) return { error: 'Name cannot be empty.' };
+      if (rows.some((r, i) => i !== rowIndex && r.name === t)) return { error: `The name "${t}" is already used.` };
+      return { value: t };
+    }
+    case 'int': {
+      if (t === '' && col.key !== 'capacity') return { value: undefined };
+      const n = Number(t);
+      if (!Number.isInteger(n) || n < (col.min ?? -Infinity)) return { error: `${col.label} must be a whole number${col.min !== undefined ? ` ≥ ${col.min}` : ''}.` };
+      return { value: n };
+    }
+    case 'number': {
+      const n = Number(t);
+      if (t === '' || !Number.isFinite(n) || n < (col.min ?? -Infinity)) return { error: `${col.label} must be a number${col.min !== undefined ? ` ≥ ${col.min}` : ''}.` };
+      return { value: n };
+    }
+    case 'numberOrExpr': {
+      if (!t) return { error: `${col.label} cannot be empty.` };
+      const n = Number(t);
+      return { value: Number.isFinite(n) ? n : t };
+    }
+    default:
+      return { value: text };
+  }
 }
 
-// --- Reusable cell components ---
-interface EditableCellProps {
+function TextCell({ value, onCommit, testId }: {
   value: string;
-  editing: boolean;
-  onEdit: () => void;
-  onChange: (v: string) => void;
-  onBlur: () => void;
-}
+  onCommit: (text: string) => void;
+  testId?: string;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const cancelled = useRef(false);
 
-function EditableCell({ value, editing, onEdit, onChange, onBlur }: EditableCellProps) {
-  if (editing) {
+  const start = () => { setDraft(value); cancelled.current = false; setEditing(true); };
+
+  if (!editing) {
     return (
-      <td>
-        <input
-          autoFocus
-          value={value}
-          onChange={e => onChange(e.target.value)}
-          onBlur={onBlur}
-          onKeyDown={e => { if (e.key === 'Enter' || e.key === 'Escape') onBlur(); }}
-          style={{ width: '100%', border: 'none', outline: '1px solid #0078d4', fontSize: 11, padding: '0 2px', background: 'white' }}
-        />
-      </td>
+      <td onClick={start} style={{ cursor: 'text' }} data-testid={testId}>{value}</td>
     );
   }
   return (
-    <td onDoubleClick={onEdit} style={{ cursor: 'text' }}>
-      {value}
-    </td>
-  );
-}
-
-function SelectCell({ value, options, onChange }: { value: string; options: string[]; onChange: (v: string) => void }) {
-  return (
     <td>
-      <select
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        style={{ width: '100%', border: 'none', fontSize: 11, background: 'transparent' }}
-      >
-        {options.map(o => <option key={o} value={o}>{o}</option>)}
-      </select>
+      <input
+        autoFocus
+        data-testid={testId ? `${testId}-input` : undefined}
+        value={draft}
+        onFocus={e => e.currentTarget.select()}
+        onChange={e => setDraft(e.target.value)}
+        onBlur={() => {
+          setEditing(false);
+          if (!cancelled.current && draft !== value) onCommit(draft);
+        }}
+        onKeyDown={e => {
+          if (e.key === 'Enter') { e.currentTarget.blur(); }
+          if (e.key === 'Escape') { cancelled.current = true; e.stopPropagation(); e.currentTarget.blur(); }
+        }}
+        style={{ width: '100%', border: 'none', outline: '1px solid #0078d4', fontSize: 11, padding: '0 2px', background: 'white' }}
+      />
     </td>
   );
 }
 
-// --- Placeholder sheets ---
-function ScheduleSheet() {
-  const store = useModelStore();
-  const schedules = store.model.dataModules.schedules;
-  const addRow = () => {
-    const n = schedules.length + 1;
-    store.addSchedule({ name: `Schedule ${n}`, type: 'Capacity', timeUnits: 'Hours', durations: [] });
+function ListEditorDialog({ title, columns, rows, newRow, onSave, onClose }: {
+  title: string;
+  columns: ListColumn[];
+  rows: Record<string, string | number>[];
+  newRow: () => Record<string, string | number>;
+  onSave: (rows: Record<string, string | number>[]) => void;
+  onClose: () => void;
+}) {
+  const [local, setLocal] = useState(() => rows.map(r => Object.fromEntries(columns.map(c => [c.key, String(r[c.key] ?? '')]))));
+  const [error, setError] = useState<string | null>(null);
+
+  const handleOk = () => {
+    const out: Record<string, string | number>[] = [];
+    for (let i = 0; i < local.length; i++) {
+      const row: Record<string, string | number> = {};
+      for (const c of columns) {
+        const t = local[i][c.key].trim();
+        if (c.kind === 'number') {
+          const n = Number(t);
+          if (t === '' || !Number.isFinite(n) || n < (c.min ?? -Infinity)) { setError(`Row ${i + 1}: ${c.label} must be a number${c.min !== undefined ? ` ≥ ${c.min}` : ''}.`); return; }
+          row[c.key] = n;
+        } else {
+          if (!t) { setError(`Row ${i + 1}: ${c.label} cannot be empty.`); return; }
+          row[c.key] = t;
+        }
+      }
+      out.push(row);
+    }
+    onSave(out);
+    onClose();
   };
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div style={{ overflowY: 'auto', flex: 1 }}>
-        <table className="spreadsheet-table">
-          <thead><tr><th>#</th><th>Name</th><th>Type</th><th>Time Units</th></tr></thead>
-          <tbody>
-            {schedules.map((s, i) => (
-              <tr key={i}>
-                <td style={{ color: '#888', textAlign: 'center' }}>{i + 1}</td>
-                <td>{s.name}</td>
-                <td>{s.type}</td>
-                <td>{s.timeUnits}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div style={{ padding: '2px 4px', borderTop: '1px solid #ccc', background: 'var(--chrome-bg)' }}>
-        <button className="dialog-btn" onClick={addRow} style={{ fontSize: 10, padding: '1px 8px' }}>+ Add Row</button>
-      </div>
-    </div>
+    <DialogBase title={title} onClose={onClose} onOk={handleOk} width={360}>
+      <table className="spreadsheet-table" style={{ marginBottom: 6 }}>
+        <thead>
+          <tr>
+            <th style={{ width: 24 }}>#</th>
+            {columns.map(c => <th key={c.key}>{c.label}</th>)}
+            <th style={{ width: 22 }} />
+          </tr>
+        </thead>
+        <tbody>
+          {local.map((r, i) => (
+            <tr key={i}>
+              <td style={{ color: '#888', textAlign: 'center' }}>{i + 1}</td>
+              {columns.map(c => (
+                <td key={c.key}>
+                  <input
+                    value={r[c.key]}
+                    aria-label={`${c.label} ${i + 1}`}
+                    onChange={e => setLocal(local.map((x, j) => j === i ? { ...x, [c.key]: e.target.value } : x))}
+                    style={{ width: '100%', border: 'none', fontSize: 11 }}
+                  />
+                </td>
+              ))}
+              <td>
+                <button className="row-delete-btn" title="Delete row" onClick={() => setLocal(local.filter((_, j) => j !== i))}>✕</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <button className="dialog-btn" style={{ fontSize: 10 }}
+        onClick={() => { const n = newRow(); setLocal([...local, Object.fromEntries(columns.map(c => [c.key, String(n[c.key] ?? '')]))]); }}>
+        + Add Row
+      </button>
+      {error && <div style={{ color: '#c00', fontSize: 11, marginTop: 6 }}>{error}</div>}
+    </DialogBase>
   );
 }
 
-function SetSheet() {
-  const store = useModelStore();
-  const sets = store.model.dataModules.sets;
-  const addRow = () => {
-    const n = sets.length + 1;
-    store.addSet({ name: `Set ${n}`, type: 'Resource', members: [] });
+function DataSheet({ tab }: { tab: SpreadsheetTab }) {
+  const def = SHEETS[tab];
+  const model = useModelStore(s => s.model);
+  const rows = model.dataModules[def.kind] as unknown as RowRecord[];
+  const store = useModelStore.getState;
+  const setStatus = useUIStore(s => s.setStatusMessage);
+  const showMessageBox = useUIStore(s => s.showMessageBox);
+  const [selectedRowState, setSelectedRow] = useState<number | null>(null);
+  // Clamp after rows are deleted (e.g. by undo) without an extra render pass.
+  const selectedRow = selectedRowState !== null && selectedRowState < rows.length ? selectedRowState : null;
+  const [listEdit, setListEdit] = useState<{ row: number; col: Column } | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const commitCell = (rowIndex: number, col: Column, raw: unknown) => {
+    const row = rows[rowIndex];
+    let value = raw;
+    if (typeof raw === 'string' && ['name', 'int', 'number', 'numberOrExpr'].includes(col.kind)) {
+      const parsed = parseCell(col, raw, rows, rowIndex);
+      if (parsed.error) { setStatus(parsed.error); return; }
+      value = parsed.value;
+    }
+    if (row[col.key] === value) return;
+    const next: RowRecord = { ...row };
+    if (value === undefined) delete next[col.key]; else next[col.key] = value;
+    store().updateDataRow(def.kind, rowIndex, next as unknown as DataRow);
   };
+
+  const addRow = () => {
+    const name = nextNumberedName(DATA_KIND_LABEL[def.kind], rows.map(r => String(r.name)));
+    store().addDataRow(def.kind, def.newRow(name));
+    setSelectedRow(rows.length);
+  };
+
+  const deleteRow = async (index: number) => {
+    const row = rows[index];
+    if (!row) return;
+    const refs = findReferences(store().model, def.kind, String(row.name));
+    if (refs.length) {
+      const answer = await showMessageBox({
+        title: 'Delete',
+        message: `${DATA_KIND_LABEL[def.kind]} "${row.name}" is used by:\n• ${refs.join('\n• ')}\n\nDelete it anyway?`,
+        buttons: ['Delete', 'Cancel'],
+        icon: 'warning',
+      });
+      if (answer !== 'Delete') return;
+    }
+    store().deleteDataRow(def.kind, index);
+    setStatus(`Deleted ${DATA_KIND_LABEL[def.kind]} "${row.name}".`);
+    containerRef.current?.focus();
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') return;
+    if ((e.key === 'Delete' || e.key === 'Backspace') && selectedRow !== null) {
+      // Keep the canvas shortcut from also deleting the flowchart selection.
+      e.preventDefault();
+      e.stopPropagation();
+      deleteRow(selectedRow);
+    }
+    if (e.key === 'ArrowDown' && selectedRow !== null) { e.preventDefault(); setSelectedRow(Math.min(rows.length - 1, selectedRow + 1)); }
+    if (e.key === 'ArrowUp' && selectedRow !== null) { e.preventDefault(); setSelectedRow(Math.max(0, selectedRow - 1)); }
+  };
+
+  const renderCell = (row: RowRecord, i: number, col: Column) => {
+    const v = row[col.key];
+    switch (col.kind) {
+      case 'select': {
+        const opts = typeof col.options === 'function' ? col.options(model) : col.options ?? [];
+        const value = String(v ?? '');
+        const all = opts.includes(value) ? opts : [value, ...opts];
+        return (
+          <td key={col.key}>
+            <select
+              value={value}
+              aria-label={`${col.label} ${i + 1}`}
+              onChange={e => commitCell(i, col, e.target.value === '' && col.key === 'scheduleName' ? undefined : e.target.value)}
+              style={{ width: '100%', border: 'none', fontSize: 11, background: 'transparent' }}
+            >
+              {all.map(o => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </td>
+        );
+      }
+      case 'checkbox':
+        return (
+          <td key={col.key} style={{ textAlign: 'center' }}>
+            <input type="checkbox" checked={!!v} aria-label={`${col.label} ${i + 1}`} onChange={e => commitCell(i, col, e.target.checked)} />
+          </td>
+        );
+      case 'list': {
+        const n = Array.isArray(v) ? v.length : 0;
+        return (
+          <td key={col.key}>
+            <button className="dialog-btn" style={{ fontSize: 10, padding: '0 6px' }} onClick={() => setListEdit({ row: i, col })}>
+              {n} row{n === 1 ? '' : 's'}…
+            </button>
+          </td>
+        );
+      }
+      default:
+        return (
+          <TextCell
+            key={col.key}
+            testId={`${def.kind}-${i}-${col.key}`}
+            value={v === undefined || v === null ? '' : String(v)}
+            onCommit={text => commitCell(i, col, text)}
+          />
+        );
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div style={{ overflowY: 'auto', flex: 1 }}>
+      <div
+        ref={containerRef}
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+        data-testid={`sheet-${def.kind}`}
+        style={{ overflowY: 'auto', flex: 1, outline: 'none' }}
+      >
         <table className="spreadsheet-table">
-          <thead><tr><th>#</th><th>Name</th><th>Type</th><th>Members</th></tr></thead>
+          <thead>
+            <tr>
+              <th style={{ width: 24 }}>#</th>
+              {def.columns.map(c => <th key={c.key} style={{ minWidth: c.width }}>{c.label}</th>)}
+              <th style={{ width: 22 }} title="Delete row" />
+            </tr>
+          </thead>
           <tbody>
-            {sets.map((s, i) => (
-              <tr key={i}>
-                <td style={{ color: '#888', textAlign: 'center' }}>{i + 1}</td>
-                <td>{s.name}</td>
-                <td>{s.type}</td>
-                <td>{s.members.map(m => m.name).join(', ')}</td>
+            {rows.map((row, i) => (
+              <tr key={i} onMouseDown={() => setSelectedRow(i)}>
+                <td
+                  className={selectedRow === i ? 'row-header selected' : 'row-header'}
+                  style={{ textAlign: 'center', cursor: 'pointer' }}
+                  onClick={() => containerRef.current?.focus()}
+                >{i + 1}</td>
+                {def.columns.map(col => renderCell(row, i, col))}
+                <td style={{ textAlign: 'center' }}>
+                  <button className="row-delete-btn" title={`Delete ${row.name}`} aria-label={`Delete ${row.name}`} onClick={() => deleteRow(i)}>✕</button>
+                </td>
               </tr>
             ))}
+            {rows.length === 0 && (
+              <tr><td colSpan={def.columns.length + 2} style={{ color: '#888', fontStyle: 'italic' }}>
+                No {DATA_KIND_LABEL[def.kind].toLowerCase()} rows. Click "+ Add Row" to add one.
+              </td></tr>
+            )}
           </tbody>
         </table>
       </div>
       <div style={{ padding: '2px 4px', borderTop: '1px solid #ccc', background: 'var(--chrome-bg)' }}>
         <button className="dialog-btn" onClick={addRow} style={{ fontSize: 10, padding: '1px 8px' }}>+ Add Row</button>
       </div>
+      {listEdit && rows[listEdit.row] && (
+        <ListEditorDialog
+          title={`${listEdit.col.label} — ${rows[listEdit.row].name}`}
+          columns={listEdit.col.listColumns!}
+          rows={(rows[listEdit.row][listEdit.col.key] as Record<string, string | number>[]) ?? []}
+          newRow={listEdit.col.newListRow!}
+          onSave={list => commitCell(listEdit.row, listEdit.col, list)}
+          onClose={() => setListEdit(null)}
+        />
+      )}
     </div>
   );
 }
 
 export default function SpreadsheetView() {
-  const ui = useUIStore();
-  const tab = ui.activeSpreadsheetTab;
+  const tab = useUIStore(s => s.activeSpreadsheetTab);
+  const setTab = useUIStore(s => s.setActiveSpreadsheetTab);
 
   return (
     <div style={{
@@ -368,12 +437,13 @@ export default function SpreadsheetView() {
       background: 'var(--chrome-bg)',
       borderTop: '2px solid var(--chrome-border)',
     }}>
-      {/* Tabs */}
-      <div style={{ display: 'flex', borderBottom: '1px solid var(--chrome-border)', background: 'var(--chrome-bg)', flexShrink: 0 }}>
+      <div role="tablist" style={{ display: 'flex', borderBottom: '1px solid var(--chrome-border)', background: 'var(--chrome-bg)', flexShrink: 0 }}>
         {TABS.map(t => (
           <div
             key={t}
-            onClick={() => ui.setActiveSpreadsheetTab(t)}
+            role="tab"
+            aria-selected={tab === t}
+            onClick={() => setTab(t)}
             style={{
               padding: '2px 10px',
               fontSize: 11,
@@ -389,16 +459,10 @@ export default function SpreadsheetView() {
           </div>
         ))}
       </div>
-
-      {/* Content */}
       <div style={{ flex: 1, overflow: 'hidden' }}>
-        {tab === 'Entity' && <EntitySheet />}
-        {tab === 'Resource' && <ResourceSheet />}
-        {tab === 'Queue' && <QueueSheet />}
-        {tab === 'Variable' && <VariableSheet />}
-        {tab === 'Schedule' && <ScheduleSheet />}
-        {tab === 'Set' && <SetSheet />}
+        <DataSheet tab={tab} key={tab} />
       </div>
     </div>
   );
 }
+

@@ -7,7 +7,11 @@ import ProjectBar from './components/ProjectBar';
 import FlowchartView from './editor/FlowchartView';
 import SpreadsheetView from './components/SpreadsheetView';
 import DialogManager from './components/DialogManager';
+import MessageBox from './components/MessageBox';
 import ReportView from './reports/ReportView';
+import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+import { startAutosave, loadRecentFiles } from './persistence/session';
+import { offerRecovery } from './commands';
 
 import { useUIStore } from './store/uiStore';
 import { useModelStore } from './store/modelStore';
@@ -75,16 +79,31 @@ export default function App() {
   const ui = useUIStore();
   const store = useModelStore();
 
+  useKeyboardShortcuts();
+
+  // Autosave, crash recovery and recent files (once per page load).
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey) {
-        if (e.key === 'z') { e.preventDefault(); store.undo(); }
-        if (e.key === 'y') { e.preventDefault(); store.redo(); }
-      }
+    const stop = startAutosave();
+    loadRecentFiles();
+    offerRecovery();
+    return stop;
+  }, []);
+
+  // Warn before closing / reloading the tab with unsaved changes.
+  useEffect(() => {
+    const handler = (e: BeforeUnloadEvent) => {
+      if (!useModelStore.getState().isDirty) return;
+      e.preventDefault();
+      e.returnValue = '';
     };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [store]);
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, []);
+
+  const docName = store.fileName ?? (store.model.metadata.title || 'Untitled Model');
+  useEffect(() => {
+    document.title = `${store.isDirty ? '* ' : ''}${docName} — LikeArena`;
+  }, [docName, store.isDirty]);
 
   const handleHResize = useCallback((dx: number) => {
     ui.setProjectBarWidth(Math.max(140, Math.min(320, ui.projectBarWidth + dx)));
@@ -105,7 +124,7 @@ export default function App() {
         fontWeight: 'bold',
         flexShrink: 0,
       }}>
-        LikeArena — {store.model.metadata.title || 'Untitled Model'}{store.isDirty ? ' *' : ''}
+        LikeArena — {docName}{store.isDirty ? ' *' : ''}
       </div>
 
       <MenuBar />
@@ -143,6 +162,7 @@ export default function App() {
       <StatusBar />
       <DialogManager />
       <ReportView />
+      <MessageBox />
     </div>
   );
 }
