@@ -6,12 +6,12 @@ Legend: [ ] Not started | [~] In progress | [x] Complete | [!] Known deviation
 
 | Feature | UI | Engine | Tests | Status | Notes |
 |---|---|---|---|---|---|
-| Menu bar (File/Edit/View/Tools/Arrange/Object/Run/Window/Help) | [ ] | - | [ ] | [ ] | |
+| Menu bar (File/Edit/View/Tools/Arrange/Object/Run/Help) | [x] | - | [x] | [x] | Window menu removed (single view) |
 | Standard toolbar | [ ] | - | [ ] | [ ] | |
 | Run toolbar | [ ] | - | [ ] | [ ] | |
 | Project Bar (collapsible left panel) | [ ] | - | [ ] | [ ] | |
 | Flowchart View (React Flow canvas) | [ ] | - | [ ] | [ ] | |
-| Spreadsheet View (TanStack Table) | [ ] | - | [ ] | [ ] | |
+| Spreadsheet View (data + module spreadsheets) | [x] | - | [x] | [x] | Phase B |
 | Resizable split panels | [ ] | - | [ ] | [ ] | |
 | Status bar | [ ] | - | [ ] | [ ] | |
 | Grid and snap | [ ] | - | [ ] | [ ] | |
@@ -45,14 +45,14 @@ Legend: [ ] Not started | [~] In progress | [x] Complete | [!] Known deviation
 
 | Module | Shape | Dialog | Spreadsheet | Engine | Tests | Status |
 |---|---|---|---|---|---|---|
-| Create | [x] | [x] | [ ] | [x] | [x] | [~] |
-| Dispose | [x] | [x] | [ ] | [x] | [x] | [~] |
-| Process | [x] | [x] | [ ] | [x] | [x] | [~] |
-| Decide | [x] | [x] | [ ] | [x] | [x] | [~] |
-| Batch | [x] | [x] | [ ] | [x] | [x] | [~] |
-| Separate | [x] | [x] | [ ] | [x] | [x] | [~] |
-| Assign | [x] | [x] | [ ] | [x] | [x] | [~] |
-| Record | [x] | [x] | [ ] | [x] | [x] | [~] |
+| Create | [x] | [x] | [x] | [x] | [x] | [x] |
+| Dispose | [x] | [x] | [x] | [x] | [x] | [x] |
+| Process | [x] | [x] | [x] | [x] | [x] | [x] |
+| Decide | [x] | [x] | [x] | [x] | [x] | [x] |
+| Batch | [x] | [x] | [x] | [x] | [x] | [x] |
+| Separate | [x] | [x] | [x] | [x] | [x] | [x] |
+| Assign | [x] | [x] | [x] | [x] | [x] | [x] |
+| Record | [x] | [x] | [x] | [x] | [x] | [x] |
 
 ### Data Modules
 

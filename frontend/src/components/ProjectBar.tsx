@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useUIStore, type DataTab } from '../store/uiStore';
 import type { ModuleType } from '../modules/types';
 
 interface ModuleItem {
@@ -76,7 +77,13 @@ const FLOWCHART_MODULES: ModuleItem[] = [
   { type: 'Record', label: 'Record', shape: <ModuleIcon type="Record" /> },
 ];
 
-const DATA_MODULES = ['Entity', 'Queue', 'Resource', 'Variable', 'Schedule', 'Set'];
+const DATA_MODULES: DataTab[] = ['Entity', 'Queue', 'Resource', 'Variable', 'Schedule', 'Set'];
+
+function showSheet(tab: Parameters<ReturnType<typeof useUIStore.getState>['setActiveSpreadsheetTab']>[0]) {
+  const ui = useUIStore.getState();
+  ui.setSpreadsheetVisible(true);
+  ui.setActiveSpreadsheetTab(tab);
+}
 
 function PanelSection({ title, children, defaultOpen = true }: {
   title: string;
@@ -110,7 +117,8 @@ function DraggableModuleItem({ item }: { item: ModuleItem }) {
       className="module-palette-item"
       draggable
       onDragStart={handleDragStart}
-      title={`Drag to add ${item.label} module`}
+      onClick={() => showSheet(item.type)}
+      title={`Drag to add a ${item.label} module; click to show all ${item.label} modules in the spreadsheet`}
     >
       {item.shape}
       <span style={{ fontSize: 11 }}>{item.label}</span>
@@ -139,8 +147,9 @@ export default function ProjectBar() {
           <div
             key={name}
             className="module-palette-item"
-            style={{ cursor: 'default' }}
-            title={`${name} data module — configure in Spreadsheet View`}
+            role="button"
+            onClick={() => showSheet(name)}
+            title={`Show the ${name} spreadsheet`}
           >
             <svg width={20} height={20}>
               <rect x={1} y={1} width={18} height={18} fill="#f0e8c8" stroke="#8a7a3a" strokeWidth={1.2} />
@@ -151,37 +160,6 @@ export default function ProjectBar() {
         ))}
       </PanelSection>
 
-      <PanelSection title="Advanced Process" defaultOpen={false}>
-        {['Seize', 'Delay', 'Release', 'Hold', 'Signal', 'Match', 'Pickup', 'Dropoff', 'Search', 'Remove', 'Store', 'Unstore'].map(name => (
-          <div
-            key={name}
-            className="module-palette-item"
-            style={{ opacity: 0.5, cursor: 'not-allowed' }}
-            title={`${name} — coming in Phase 6`}
-          >
-            <svg width={20} height={20}>
-              <rect x={1} y={1} width={18} height={18} fill="#d8d8d8" stroke="#888" strokeWidth={1} />
-            </svg>
-            <span style={{ fontSize: 11, color: '#888' }}>{name}</span>
-          </div>
-        ))}
-      </PanelSection>
-
-      <PanelSection title="Advanced Transfer" defaultOpen={false}>
-        {['Enter', 'Leave', 'Station', 'Route', 'Conveyor', 'Transporter'].map(name => (
-          <div
-            key={name}
-            className="module-palette-item"
-            style={{ opacity: 0.5, cursor: 'not-allowed' }}
-            title={`${name} — coming in Phase 6`}
-          >
-            <svg width={20} height={20}>
-              <rect x={1} y={1} width={18} height={18} fill="#d8d8d8" stroke="#888" strokeWidth={1} />
-            </svg>
-            <span style={{ fontSize: 11, color: '#888' }}>{name}</span>
-          </div>
-        ))}
-      </PanelSection>
     </div>
   );
 }

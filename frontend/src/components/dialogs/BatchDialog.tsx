@@ -4,7 +4,7 @@ import type { BatchConfig } from '../../modules/types';
 
 interface Props {
   config: BatchConfig;
-  onSave: (config: BatchConfig) => void;
+  onSave: (config: BatchConfig) => boolean;
   onClose: () => void;
   entityNames: string[];
 }
@@ -13,8 +13,7 @@ export default function BatchDialog({ config, onSave, onClose, entityNames: _ent
   const [local, setLocal] = useState<BatchConfig>({ ...config });
 
   const handleOk = () => {
-    onSave(local);
-    onClose();
+    if (onSave(local)) onClose();
   };
 
   return (

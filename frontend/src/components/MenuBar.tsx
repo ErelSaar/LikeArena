@@ -19,6 +19,7 @@ export default function MenuBar() {
   const redoLabel = useModelStore(selectRedoLabel);
   const nodeCount = useModelStore(s => s.model.nodes.length);
   const hasSelection = useModelStore(s => s.selectedNodeIds.length > 0);
+  const multi = useModelStore(s => s.selectedNodeIds.length > 1);
   const hasAnySelection = useModelStore(s => s.selectedNodeIds.length + s.selectedEdgeIds.length > 0);
   const hasClipboard = useModelStore(s => !!s.clipboard?.nodes.length);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -88,18 +89,23 @@ export default function MenuBar() {
     {
       label: 'Arrange',
       items: [
-        { label: 'Align Left', disabled: true },
-        { label: 'Align Center', disabled: true },
-        { label: 'Align Top', disabled: true },
+        { label: 'Align Left', action: () => cmd.align('left'), disabled: !multi },
+        { label: 'Align Center', action: () => cmd.align('center'), disabled: !multi },
+        { label: 'Align Right', action: () => cmd.align('right'), disabled: !multi },
+        { label: 'Align Top', action: () => cmd.align('top'), disabled: !multi },
+        { label: 'Align Middle', action: () => cmd.align('middle'), disabled: !multi },
+        { label: 'Align Bottom', action: () => cmd.align('bottom'), disabled: !multi },
         { separator: true },
-        { label: 'Distribute Horizontally', disabled: true },
-        { label: 'Distribute Vertically', disabled: true },
+        { label: 'Distribute Horizontally', action: () => cmd.align('distribute-h'), disabled: !multi },
+        { label: 'Distribute Vertically', action: () => cmd.align('distribute-v'), disabled: !multi },
       ],
     },
     {
       label: 'Object',
       items: [
         { label: 'Properties...', shortcut: 'Alt+Enter', action: () => cmd.openProperties(), disabled: !hasSelection },
+        { separator: true },
+        { label: 'Auto-Connect', checked: ui.autoConnect, action: () => ui.setAutoConnect(!ui.autoConnect) },
       ],
     },
     {
@@ -108,21 +114,13 @@ export default function MenuBar() {
         { label: 'Setup...', action: () => ui.openModuleDialog('RunSetup') },
         { separator: true },
         { label: 'Go', shortcut: 'F5', action: () => { cmd.runSimulation(); }, disabled: running },
+        { label: 'Check Model', shortcut: 'F4', action: () => { cmd.checkModel(); } },
         { label: 'Reports', action: cmd.showReport, disabled: !hasResults },
-      ],
-    },
-    {
-      label: 'Window',
-      items: [
-        { label: 'Flowchart View', action: () => {} },
-        { label: 'Spreadsheet View', action: () => ui.setSpreadsheetVisible(!ui.spreadsheetVisible) },
       ],
     },
     {
       label: 'Help',
       items: [
-        { label: 'LikeArena Help', disabled: true },
-        { separator: true },
         { label: 'About LikeArena', action: () => ui.openModuleDialog('About') },
       ],
     },

@@ -62,7 +62,7 @@ test('Go (F5) shows the Category Overview report; CSV export works', async ({ pa
   await expect(page.getByRole('dialog', { name: 'Category Overview' })).toBeVisible();
 });
 
-test('model errors are listed and the module is selected', async ({ page }) => {
+test('model errors are listed and Find selects the module', async ({ page }) => {
   await threeModules(page);
   const processId = await node(page, 'Process 1').getAttribute('data-id');
   await page.route('**/api/simulate', route => route.fulfill({
@@ -71,9 +71,10 @@ test('model errors are listed and the module is selected', async ({ page }) => {
       { message: "'Process 1': exit is not connected.", moduleId: processId, severity: 'error' }], warnings: [] } },
   }));
   await page.getByTitle('Go (F5)').click();
-  const box = page.getByRole('alertdialog', { name: 'Errors/Warnings' });
+  const box = page.getByRole('dialog', { name: 'Errors/Warnings' });
   await expect(box).toContainText("'Process 1': exit is not connected.");
-  await box.getByRole('button', { name: 'OK' }).click();
+  await box.getByRole('button', { name: 'Find' }).click();
+  await expect(box).toHaveCount(0);
   await expect(node(page, 'Process 1')).toHaveClass(/selected/);
 });
 

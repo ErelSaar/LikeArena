@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 
-export type SpreadsheetTab =
-  | 'Entity' | 'Queue' | 'Resource' | 'Variable' | 'Schedule' | 'Set';
+export type DataTab = 'Entity' | 'Queue' | 'Resource' | 'Variable' | 'Schedule' | 'Set';
+export type ModuleTab = 'Create' | 'Dispose' | 'Process' | 'Decide' | 'Batch' | 'Separate' | 'Assign' | 'Record';
+/** Spreadsheet shows a data module, or all flowchart modules of one type (Arena behaviour). */
+export type SpreadsheetTab = DataTab | ModuleTab;
 
 export type DialogType =
   | 'Create' | 'Dispose' | 'Process' | 'Decide'
@@ -15,6 +17,18 @@ export interface MessageBoxRequest {
   buttons: string[];
   icon?: 'question' | 'warning' | 'error' | 'info';
   resolve: (button: string) => void;
+}
+
+export interface IssueItem {
+  message: string;
+  moduleId: string | null;
+  severity: 'error' | 'warning';
+}
+
+export interface IssueList {
+  title: string;
+  summary: string;
+  items: IssueItem[];
 }
 
 export interface RecentFileEntry {
@@ -35,6 +49,12 @@ interface UIState {
   snapToGrid: boolean;
   gridSize: number;
   messageBox: MessageBoxRequest | null;
+  /** Arena Object > Auto-Connect: a module added while one is selected is connected to it. */
+  autoConnect: boolean;
+  /** Errors/Warnings window (Check Model and Run). */
+  issues: IssueList | null;
+  /** Request to scroll the canvas to a module (Find). */
+  focusRequest: { nodeId: string; nonce: number } | null;
   recentFiles: RecentFileEntry[];
 
   setProjectBarWidth: (w: number) => void;
@@ -51,6 +71,9 @@ interface UIState {
   showMessageBox: (opts: Omit<MessageBoxRequest, 'resolve'>) => Promise<string>;
   closeMessageBox: (button: string) => void;
   setRecentFiles: (files: RecentFileEntry[]) => void;
+  setAutoConnect: (v: boolean) => void;
+  showIssues: (list: IssueList | null) => void;
+  focusModule: (nodeId: string) => void;
 }
 
 export const useUIStore = create<UIState>((set, get) => ({
@@ -67,6 +90,9 @@ export const useUIStore = create<UIState>((set, get) => ({
   gridSize: 20,
   messageBox: null,
   recentFiles: [],
+  autoConnect: true,
+  issues: null,
+  focusRequest: null,
 
   setProjectBarWidth: (w) => set({ projectBarWidth: w }),
   setSpreadsheetHeight: (h) => set({ spreadsheetHeight: h }),
@@ -90,4 +116,7 @@ export const useUIStore = create<UIState>((set, get) => ({
     box?.resolve(button);
   },
   setRecentFiles: (files) => set({ recentFiles: files }),
+  setAutoConnect: (v) => set({ autoConnect: v }),
+  showIssues: (list) => set({ issues: list }),
+  focusModule: (nodeId) => set({ focusRequest: { nodeId, nonce: Date.now() } }),
 }));

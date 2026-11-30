@@ -4,7 +4,7 @@ import type { DecideConfig, DecideOutput } from '../../modules/types';
 
 interface Props {
   config: DecideConfig;
-  onSave: (config: DecideConfig) => void;
+  onSave: (config: DecideConfig) => boolean;
   onClose: () => void;
 }
 
@@ -15,8 +15,7 @@ export default function DecideDialog({ config, onSave, onClose }: Props) {
   });
 
   const handleOk = () => {
-    onSave(local);
-    onClose();
+    if (onSave(local)) onClose();
   };
 
   const typeOptions = [
@@ -31,7 +30,7 @@ export default function DecideDialog({ config, onSave, onClose }: Props) {
   const isNWay = local.type.startsWith('N-Way');
 
   const addOutput = () => {
-    setLocal({ ...local, outputs: [...(local.outputs ?? []), { label: `Output ${(local.outputs?.length ?? 0) + 1}`, value: isChance ? '50' : '' }] });
+    setLocal({ ...local, outputs: [...(local.outputs ?? []), { label: `${(local.outputs?.length ?? 0) + 1}`, value: isChance ? '50' : '' }] });
   };
 
   const updateOutput = (i: number, o: DecideOutput) => {
@@ -52,7 +51,12 @@ export default function DecideDialog({ config, onSave, onClose }: Props) {
       <FieldRow label="Type">
         <FieldSelect
           value={local.type}
-          onChange={v => setLocal({ ...local, type: v as DecideConfig['type'] })}
+          onChange={v => setLocal({
+            ...local,
+            type: v as DecideConfig['type'],
+            outputs: v.startsWith('N-Way') && !(local.outputs ?? []).length
+              ? [{ label: '1', value: v.includes('Chance') ? '50' : '' }] : local.outputs,
+          })}
           options={typeOptions}
           width={200}
         />
@@ -64,7 +68,7 @@ export default function DecideDialog({ config, onSave, onClose }: Props) {
           <FieldRow label="Percent True">
             <FieldInput
               value={local.percentTrue ?? 50}
-              onChange={v => setLocal({ ...local, percentTrue: Math.min(100, Math.max(0, Number(v))) })}
+              onChange={v => setLocal({ ...local, percentTrue: Number.isFinite(Number(v)) ? Math.min(100, Math.max(0, Number(v))) : 50 })}
               width={60}
             />
             <span style={{ fontSize: 11, marginLeft: 4 }}>% → True; {100 - (local.percentTrue ?? 50)}% → False</span>
@@ -91,6 +95,10 @@ export default function DecideDialog({ config, onSave, onClose }: Props) {
       {isNWay && (
         <>
           <SectionHeader title={`N-Way ${isChance ? 'by Chance' : 'by Condition'} Outputs`} />
+          <div style={{ fontSize: 10, color: '#555', margin: '0 0 4px 10px' }}>
+            {isChance ? 'Each row: label and percentage. The rest goes to the Else exit.'
+              : 'Each row: label and condition, checked in order. If none is true the entity leaves by Else.'}
+          </div>
           <div style={{ marginLeft: 10 }}>
             {(local.outputs ?? []).map((o, i) => (
               <div key={i} style={{ display: 'flex', gap: 4, alignItems: 'center', marginBottom: 2 }}>

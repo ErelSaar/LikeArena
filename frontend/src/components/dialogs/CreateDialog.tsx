@@ -4,7 +4,7 @@ import type { CreateConfig } from '../../modules/types';
 
 interface Props {
   config: CreateConfig;
-  onSave: (config: CreateConfig) => void;
+  onSave: (config: CreateConfig) => boolean;
   onClose: () => void;
 }
 
@@ -20,13 +20,13 @@ export default function CreateDialog({ config, onSave, onClose }: Props) {
     const per = perArrival.trim();
     const max = maxArrivals.trim();
     const maxNum = Number(max);
-    onSave({
+    const saved = onSave({
       ...local,
       entitiesPerArrival: per !== '' && Number.isFinite(Number(per)) ? Number(per) : per,
       maxArrivals: max === '' || max.toLowerCase() === 'infinite' || maxNum < 0 || !Number.isFinite(maxNum) ? -1 : Math.floor(maxNum),
       firstCreation: Math.max(0, Number(firstCreation) || 0),
     });
-    onClose();
+    if (saved) onClose();
   };
 
   return (

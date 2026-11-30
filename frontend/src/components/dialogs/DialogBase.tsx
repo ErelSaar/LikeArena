@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 interface DialogBaseProps {
   title: string;
@@ -31,7 +31,7 @@ export default function DialogBase({ title, onClose, onOk, onHelp, children, wid
 
   return (
     <div className="dialog-overlay" ref={overlayRef}>
-      <div className="dialog" style={{ width }}>
+      <div className="dialog" role="dialog" aria-label={title} style={{ width }}>
         <div className="dialog-title">
           <span>{title}</span>
           <button className="dialog-close" onClick={onClose}>✕</button>
@@ -64,12 +64,18 @@ export function FieldInput({ value, onChange, width = 160 }: {
   onChange: (v: string) => void;
   width?: number;
 }) {
+  // While the field has focus it shows exactly what was typed, so numeric
+  // fields that store Number(text) still accept "0.", "-" or an empty value
+  // during typing; on blur it shows the stored value again.
+  const [draft, setDraft] = useState<string | null>(null);
   return (
     <input
       className="field-input"
       style={{ width }}
-      value={value}
-      onChange={e => onChange(e.target.value)}
+      value={draft ?? String(value ?? '')}
+      onFocus={() => setDraft(String(value ?? ''))}
+      onBlur={() => setDraft(null)}
+      onChange={e => { setDraft(e.target.value); onChange(e.target.value); }}
     />
   );
 }

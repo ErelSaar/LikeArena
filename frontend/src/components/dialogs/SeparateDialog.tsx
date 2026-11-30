@@ -4,7 +4,7 @@ import type { SeparateConfig } from '../../modules/types';
 
 interface Props {
   config: SeparateConfig;
-  onSave: (config: SeparateConfig) => void;
+  onSave: (config: SeparateConfig) => boolean;
   onClose: () => void;
 }
 
@@ -12,8 +12,7 @@ export default function SeparateDialog({ config, onSave, onClose }: Props) {
   const [local, setLocal] = useState<SeparateConfig>({ ...config });
 
   const handleOk = () => {
-    onSave(local);
-    onClose();
+    if (onSave(local)) onClose();
   };
 
   return (

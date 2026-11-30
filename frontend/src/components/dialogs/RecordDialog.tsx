@@ -4,7 +4,7 @@ import type { RecordConfig } from '../../modules/types';
 
 interface Props {
   config: RecordConfig;
-  onSave: (config: RecordConfig) => void;
+  onSave: (config: RecordConfig) => boolean;
   onClose: () => void;
 }
 
@@ -12,8 +12,7 @@ export default function RecordDialog({ config, onSave, onClose }: Props) {
   const [local, setLocal] = useState<RecordConfig>({ ...config });
 
   const handleOk = () => {
-    onSave(local);
-    onClose();
+    if (onSave(local)) onClose();
   };
 
   const typeOptions = [

@@ -19,6 +19,7 @@ import { useModelStore } from '../store/modelStore';
 import { useUIStore } from '../store/uiStore';
 import type { ModuleType } from '../modules/types';
 import MenuList, { type MenuItem } from '../components/MenuList';
+import { connectionProblem } from '../modules/exits';
 import { shortcut } from '../platform';
 import * as cmd from '../commands';
 
@@ -91,7 +92,12 @@ export default function FlowchartView() {
       .map(c => ({ id: c.id, position: c.position! }));
     if (moves.length) store.moveNodesTransient(moves);
     const sel = changes.getByType('select');
-    if (sel.length) store.applySelectionChanges('node', sel);
+    if (sel.length) {
+      store.applySelectionChanges('node', sel);
+      const picked = sel.find(c => c.selected);
+      const n = picked && store.model.nodes.find(x => x.id === picked.id);
+      if (n) useUIStore.getState().setActiveSpreadsheetTab(n.type);
+    }
     // 'remove' changes are not produced: deletion is handled by our own
     // keyboard shortcut so that it is a single undoable step.
   }, []);
@@ -103,13 +109,18 @@ export default function FlowchartView() {
 
   const onConnect = useCallback((connection: Connection) => {
     if (!connection.source || !connection.target) return;
-    useModelStore.getState().addEdge({
+    const problem = useModelStore.getState().addEdge({
       source: connection.source,
       target: connection.target,
       sourceHandle: connection.sourceHandle ?? 'out',
       targetHandle: connection.targetHandle ?? 'in',
     });
+    useUIStore.getState().setStatusMessage(problem ?? 'Connected.');
   }, []);
+
+  // Arena connection rules, checked while dragging so invalid targets are not offered.
+  const isValidConnection = useCallback((c: Connection | Edge) =>
+    !connectionProblem(useModelStore.getState().model, { source: c.source, target: c.target, sourceHandle: c.sourceHandle }), []);
 
   const onDragGestureStart = useCallback(() => useModelStore.getState().beginTransaction(), []);
   const onDragGestureStop = useCallback((_e: unknown, _n: unknown, dragged?: Node[]) => {
@@ -119,6 +130,11 @@ export default function FlowchartView() {
   const onSelectionDragStop = useCallback((_e: unknown, dragged: Node[]) => {
     const n = dragged.length;
     useModelStore.getState().endTransaction(n > 1 ? `Move ${n} modules` : 'Move module');
+  }, []);
+
+  // Clicking a module shows all modules of its type in the spreadsheet (Arena).
+  const onNodeClick = useCallback((_event: React.MouseEvent, node: Node) => {
+    useUIStore.getState().setActiveSpreadsheetTab(node.type as ModuleType);
   }, []);
 
   const onNodeDoubleClick = useCallback((_event: React.MouseEvent, node: Node) => {
@@ -136,8 +152,15 @@ export default function FlowchartView() {
       position.x = Math.round(position.x / gridSize) * gridSize;
       position.y = Math.round(position.y / gridSize) * gridSize;
     }
-    const node = useModelStore.getState().addNode(type, position);
-    useUIStore.getState().setStatusMessage(`Added ${node.config.name}`);
+    const store = useModelStore.getState();
+    const ui = useUIStore.getState();
+    // Auto-Connect: connect from the single selected module, like Arena.
+    const from = ui.autoConnect && store.selectedNodeIds.length === 1 ? store.selectedNodeIds[0] : null;
+    const edgesBefore = store.model.edges.length;
+    const node = store.addNode(type, position, from);
+    const connected = useModelStore.getState().model.edges.length > edgesBefore;
+    ui.setStatusMessage(`Added ${node.config.name}${connected ? ' (auto-connected)' : ''}`);
+    ui.setActiveSpreadsheetTab(type);
     wrapperRef.current?.focus();
   }, [screenToFlowPosition, snapToGrid, gridSize]);
 
@@ -145,6 +168,17 @@ export default function FlowchartView() {
     event.preventDefault();
     event.dataTransfer.dropEffect = 'copy';
   }, []);
+
+  // Find (Check Model / run errors): select the module and scroll it into view.
+  const focusRequest = useUIStore(s => s.focusRequest);
+  const { setCenter, getZoom } = useReactFlow();
+  useEffect(() => {
+    if (!focusRequest) return;
+    const n = useModelStore.getState().model.nodes.find(x => x.id === focusRequest.nodeId);
+    if (!n) return;
+    useModelStore.getState().setSelection([n.id], []);
+    setCenter(n.position.x + 50, n.position.y + 30, { zoom: Math.max(getZoom(), 1), duration: 300 });
+  }, [focusRequest, setCenter, getZoom]);
 
   // When a document is opened (or a new one started), frame it like Arena:
   // fit the model on screen but never zoom in past 100%.
@@ -225,6 +259,8 @@ export default function FlowchartView() {
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
+        isValidConnection={isValidConnection}
+        onNodeClick={onNodeClick}
         onNodeDoubleClick={onNodeDoubleClick}
         onNodeDragStart={onDragGestureStart}
         onNodeDragStop={onDragGestureStop}

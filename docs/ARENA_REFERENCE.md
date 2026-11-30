@@ -203,4 +203,13 @@ in sections, OK/Cancel/Help buttons.
 22. Replication Length "Infinite" (0) ends a replication when no events remain, or by the terminating condition.
 23. Runs on the server are limited to 45 s and 20 million events per replication (Vercel function limit).
 24. Variable initial values for arrays are given as a comma-separated list, filled row by row; missing elements are 0.
+25. Editor rules as in Arena: one connection per exit point, no connection into Create or from a module to itself;
+    a Process that seizes adds its resources and "<Process>.Queue" to the spreadsheets; new entity types in
+    Create/Batch are added to the Entity spreadsheet. Renaming a Resource / Entity / Schedule / Variable row updates
+    module fields that refer to it (names inside expressions are not rewritten).
+26. Module names must be unique (case-insensitive); a dialog rejects a duplicate name.
+27. Auto-Connect (Object menu, on by default) connects from the selected module's first free exit point.
+28. Check Model (F4) lists errors and warnings with Find, like Arena's Errors/Warnings window.
+29. Process "SubModel" type is not offered (sub-models are not supported). Run controls Pause/Step/Fast-Forward and
+    the Advanced Process / Advanced Transfer palettes are hidden until implemented (phases D, E, F).
 

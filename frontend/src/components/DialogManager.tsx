@@ -22,10 +22,15 @@ export default function DialogManager() {
   const node = openDialogNodeId ? store.model.nodes.find(n => n.id === openDialogNodeId) : null;
   const config = node?.config;
 
-  const handleSave = (newConfig: ModuleConfig) => {
-    if (openDialogNodeId) {
-      store.updateNodeConfig(openDialogNodeId, newConfig);
+  /** Saves the dialog; returns false (dialog stays open) when the change is rejected. */
+  const handleSave = (newConfig: ModuleConfig): boolean => {
+    if (!openDialogNodeId) return false;
+    const error = store.updateNodeConfig(openDialogNodeId, newConfig);
+    if (error) {
+      ui.showMessageBox({ title: 'Invalid Entry', message: error, buttons: ['OK'], icon: 'warning' });
+      return false;
     }
+    return true;
   };
 
   const resourceNames = store.model.dataModules.resources.map(r => r.name);

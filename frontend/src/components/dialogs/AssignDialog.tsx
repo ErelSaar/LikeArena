@@ -4,7 +4,7 @@ import type { AssignConfig, AssignEntry } from '../../modules/types';
 
 interface Props {
   config: AssignConfig;
-  onSave: (config: AssignConfig) => void;
+  onSave: (config: AssignConfig) => boolean;
   onClose: () => void;
 }
 
@@ -15,8 +15,7 @@ export default function AssignDialog({ config, onSave, onClose }: Props) {
   });
 
   const handleOk = () => {
-    onSave(local);
-    onClose();
+    if (onSave(local)) onClose();
   };
 
   const updateAssignment = (i: number, a: AssignEntry) => {

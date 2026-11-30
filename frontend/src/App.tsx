@@ -8,6 +8,7 @@ import FlowchartView from './editor/FlowchartView';
 import SpreadsheetView from './components/SpreadsheetView';
 import DialogManager from './components/DialogManager';
 import MessageBox from './components/MessageBox';
+import IssuesWindow from './components/IssuesWindow';
 import ReportView from './reports/ReportView';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { startAutosave, loadRecentFiles } from './persistence/session';
@@ -162,6 +163,7 @@ export default function App() {
       <StatusBar />
       <DialogManager />
       <ReportView />
+      <IssuesWindow />
       <MessageBox />
     </div>
   );

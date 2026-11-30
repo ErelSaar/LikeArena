@@ -4,7 +4,7 @@ import type { ProcessConfig, ProcessResourceEntry } from '../../modules/types';
 
 interface Props {
   config: ProcessConfig;
-  onSave: (config: ProcessConfig) => void;
+  onSave: (config: ProcessConfig) => boolean;
   onClose: () => void;
   resourceNames: string[];
 }
@@ -13,8 +13,7 @@ export default function ProcessDialog({ config, onSave, onClose, resourceNames }
   const [local, setLocal] = useState<ProcessConfig>({ ...config, resources: config.resources.map(r => ({ ...r })) });
 
   const handleOk = () => {
-    onSave(local);
-    onClose();
+    if (onSave(local)) onClose();
   };
 
   const updateResource = (i: number, r: ProcessResourceEntry) => {
@@ -55,13 +54,6 @@ export default function ProcessDialog({ config, onSave, onClose, resourceNames }
       <FieldRow label="Name">
         <FieldInput value={local.name} onChange={v => setLocal({ ...local, name: v })} />
       </FieldRow>
-      <FieldRow label="Type">
-        <FieldSelect
-          value={local.type}
-          onChange={v => setLocal({ ...local, type: v as ProcessConfig['type'] })}
-          options={[{ value: 'Standard' }, { value: 'SubModel' }]}
-        />
-      </FieldRow>
       <FieldRow label="Action">
         <FieldSelect
           value={local.action}
@@ -80,23 +72,27 @@ export default function ProcessDialog({ config, onSave, onClose, resourceNames }
             {local.resources.map((r, i) => (
               <div key={i} style={{ display: 'flex', gap: 4, alignItems: 'center', marginBottom: 2 }}>
                 <span style={{ fontSize: 11, minWidth: 20 }}>{i + 1}.</span>
-                <FieldSelect
+                {/* Pick an existing resource or type a new name; new resources are added to the Resource spreadsheet on OK. */}
+                <input
+                  className="field-input"
+                  list="process-resource-names"
+                  aria-label={`Resource ${i + 1}`}
                   value={r.resourceName}
-                  onChange={v => updateResource(i, { ...r, resourceName: v })}
-                  options={resourceNames.length > 0
-                    ? resourceNames.map(n => ({ value: n }))
-                    : [{ value: r.resourceName }]}
-                  width={140}
+                  onChange={e => updateResource(i, { ...r, resourceName: e.target.value })}
+                  style={{ width: 140 }}
                 />
                 <FieldInput
                   value={r.quantity}
-                  onChange={v => updateResource(i, { ...r, quantity: Number(v) || 1 })}
+                  onChange={v => updateResource(i, { ...r, quantity: v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : v })}
                   width={40}
                 />
                 <button className="dialog-btn" onClick={() => removeResource(i)} style={{ padding: '0 6px', fontSize: 10 }}>✕</button>
               </div>
             ))}
             <button className="dialog-btn" onClick={addResource} style={{ marginTop: 2, fontSize: 10 }}>+ Add Resource</button>
+            <datalist id="process-resource-names">
+              {resourceNames.map(n => <option key={n} value={n} />)}
+            </datalist>
           </div>
         </>
       )}

@@ -10,6 +10,8 @@ import {
   defaultDecide, defaultBatch, defaultSeparate, defaultAssign, defaultRecord,
 } from '../modules/defaults';
 import { nextNumberedName, uniqueCopyName } from '../modules/naming';
+import { connectionProblem, exitsOf, firstFreeExit, nodeSize } from '../modules/exits';
+import type { ProcessConfig, CreateConfig, BatchConfig, ResourceData, QueueData } from '../modules/types';
 import type { DataKind } from '../modules/references';
 
 // ---------------------------------------------------------------------------
@@ -40,6 +42,8 @@ export interface ClipboardData {
 
 export type DataRow = DataModules[DataKind][number];
 
+export type AlignMode = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'distribute-h' | 'distribute-v';
+
 export const MAX_HISTORY = 100;
 const PASTE_OFFSET = 40;
 
@@ -66,10 +70,14 @@ interface ModelState {
   endTransaction: (label: string) => void;
 
   // Flowchart
-  addNode: (type: ModuleType, position: { x: number; y: number }) => ArenaNode;
-  updateNodeConfig: (id: string, config: ModuleConfig) => void;
+  /** Adds a module; with `connectFrom` it is connected in the same undo step (Auto-Connect). */
+  addNode: (type: ModuleType, position: { x: number; y: number }, connectFrom?: string | null) => ArenaNode;
+  /** Returns an error message (and changes nothing) when the new name is already used. */
+  updateNodeConfig: (id: string, config: ModuleConfig) => string | null;
   moveNodesTransient: (moves: { id: string; position: { x: number; y: number } }[]) => void;
-  addEdge: (edge: Omit<ArenaEdge, 'id'>) => void;
+  /** Returns an error message when Arena's connection rules forbid it. */
+  addEdge: (edge: Omit<ArenaEdge, 'id'>) => string | null;
+  alignSelection: (mode: AlignMode) => void;
   deleteElements: (nodeIds: string[], edgeIds: string[]) => void;
   deleteSelection: () => void;
 
@@ -136,6 +144,62 @@ function pruneSelection(model: ArenaModel, nodeIds: string[], edgeIds: string[])
   };
 }
 
+/** Arena adds the resources and queue a seizing Process uses to the data modules automatically. */
+function ensureProcessData(d: Draft<ArenaModel>, cfg: ProcessConfig) {
+  if (!cfg.action.startsWith('Seize') && !cfg.action.endsWith('Release')) return;
+  for (const r of cfg.resources) {
+    const name = r.resourceName.trim();
+    if (name && !d.dataModules.resources.some(x => x.name.toLowerCase() === name.toLowerCase())) {
+      const res: ResourceData = { name, type: 'Fixed Capacity', capacity: 1, costPerBusy: 0, costPerHour: 0, costPerUse: 0 };
+      d.dataModules.resources.push(res);
+    }
+  }
+  if (cfg.action.startsWith('Seize')) {
+    const q = `${cfg.name}.Queue`;
+    if (!d.dataModules.queues.some(x => x.name.toLowerCase() === q.toLowerCase())) {
+      const queue: QueueData = { name: q, type: 'FIFO', shared: false };
+      d.dataModules.queues.push(queue);
+    }
+  }
+}
+
+function ensureEntityType(d: Draft<ArenaModel>, name: string | undefined) {
+  const n = name?.trim();
+  if (n && !d.dataModules.entities.some(e => e.name.toLowerCase() === n.toLowerCase())) {
+    d.dataModules.entities.push({ name: n, picture: 'Person', initialPicture: 'Person' });
+  }
+}
+
+/** Renaming a data-module row updates the modules and rows that refer to it by name. */
+function renameReferences(d: Draft<ArenaModel>, kind: DataKind, oldName: string, newName: string) {
+  for (const n of d.nodes) {
+    const c = n.config as unknown as Record<string, unknown>;
+    if (kind === 'resources' && n.type === 'Process') {
+      for (const r of (c.resources as { resourceName: string }[]) ?? []) if (r.resourceName === oldName) r.resourceName = newName;
+    }
+    if (kind === 'entities') {
+      if (n.type === 'Create' && c.entityType === oldName) c.entityType = newName;
+      if (n.type === 'Batch' && c.representativeEntityType === oldName) c.representativeEntityType = newName;
+    }
+    if (kind === 'schedules' && n.type === 'Create') {
+      const tba = c.timeBetweenArrivals as { scheduleName?: string } | undefined;
+      if (tba?.scheduleName === oldName) tba.scheduleName = newName;
+    }
+    if (kind === 'variables' && n.type === 'Assign') {
+      for (const a of (c.assignments as { variableName?: string }[]) ?? []) if (a.variableName === oldName) a.variableName = newName;
+    }
+  }
+  if (kind === 'schedules') {
+    for (const r of d.dataModules.resources) if (r.scheduleName === oldName) r.scheduleName = newName;
+  }
+  const setType = { resources: 'Resource', queues: 'Queue', entities: 'Entity' } as Record<string, string>;
+  if (setType[kind]) {
+    for (const st of d.dataModules.sets) {
+      if (st.type === setType[kind]) for (const m of st.members) if (m.name === oldName) m.name = newName;
+    }
+  }
+}
+
 let documentCounter = 0;
 
 function freshDocumentState(model: ArenaModel, fileName: string | null) {
@@ -186,6 +250,7 @@ export const useModelStore = create<ModelState>()((set, get) => {
     get().commit(label, d => {
       d.nodes.push(...newNodes);
       d.edges.push(...newEdges);
+      for (const n of newNodes) if (n.type === 'Process') ensureProcessData(d, n.config as ProcessConfig);
     });
     set({
       selectedNodeIds: newNodes.map(n => n.id),
@@ -245,19 +310,40 @@ export const useModelStore = create<ModelState>()((set, get) => {
       });
     },
 
-    addNode: (type, position) => {
-      const name = nextNumberedName(type, get().model.nodes.map(n => n.config.name));
+    addNode: (type, position, connectFrom) => {
+      const m = get().model;
+      const name = nextNumberedName(type, m.nodes.map(n => n.config.name));
       const node: ArenaNode = { id: uuidv4(), type, position, config: makeDefaultConfig(type, name) };
-      get().commit(`Add ${name}`, d => { d.nodes.push(node as Draft<ArenaNode>); });
+      const from = connectFrom ? m.nodes.find(n => n.id === connectFrom) : undefined;
+      const handle = from && type !== 'Create' ? firstFreeExit(m, from) : null;
+      get().commit(`Add ${name}`, d => {
+        d.nodes.push(node as Draft<ArenaNode>);
+        if (from && handle) {
+          d.edges.push({ id: uuidv4(), source: from.id, target: node.id, sourceHandle: handle, targetHandle: 'in' });
+        }
+        if (type === 'Process') ensureProcessData(d, node.config as ProcessConfig);
+      });
       set({ selectedNodeIds: [node.id], selectedEdgeIds: [] });
       return node;
     },
 
     updateNodeConfig: (id, config) => {
+      const m = get().model;
+      const clash = m.nodes.find(n => n.id !== id && n.config.name.trim().toLowerCase() === config.name.trim().toLowerCase());
+      if (!config.name.trim()) return 'The module name cannot be empty.';
+      if (clash) return `The name "${config.name}" is already used by another module. Module names must be unique.`;
       get().commit(`Edit ${config.name}`, d => {
         const node = d.nodes.find(n => n.id === id);
-        if (node) node.config = config as Draft<ModuleConfig>;
+        if (!node) return;
+        node.config = config as Draft<ModuleConfig>;
+        // Connections from exit points that no longer exist (e.g. fewer Decide conditions) are removed.
+        const valid = new Set(exitsOf({ type: node.type, config }).map(e => e.id));
+        d.edges = d.edges.filter(e => e.source !== id || valid.has(e.sourceHandle ?? 'out'));
+        if (node.type === 'Process') ensureProcessData(d, config as ProcessConfig);
+        if (node.type === 'Create') ensureEntityType(d, (config as CreateConfig).entityType);
+        if (node.type === 'Batch') ensureEntityType(d, (config as BatchConfig).representativeEntityType);
       });
+      return null;
     },
 
     moveNodesTransient: (moves) => {
@@ -278,7 +364,55 @@ export const useModelStore = create<ModelState>()((set, get) => {
     },
 
     addEdge: (edge) => {
+      const problem = connectionProblem(get().model, edge);
+      if (problem) return problem;
       get().commit('Connect', d => { d.edges.push({ ...edge, id: uuidv4() }); });
+      return null;
+    },
+
+    alignSelection: (mode) => {
+      const s = get();
+      const ids = new Set(s.selectedNodeIds);
+      const sel = s.model.nodes.filter(n => ids.has(n.id));
+      if (sel.length < 2) return;
+      const box = sel.map(n => ({ id: n.id, x: n.position.x, y: n.position.y, ...nodeSize(n) }));
+      const pos = new Map<string, { x: number; y: number }>();
+      const minX = Math.min(...box.map(b => b.x));
+      const maxR = Math.max(...box.map(b => b.x + b.width));
+      const minY = Math.min(...box.map(b => b.y));
+      const maxB = Math.max(...box.map(b => b.y + b.height));
+      const cx = (minX + maxR) / 2;
+      const cy = (minY + maxB) / 2;
+      for (const b of box) {
+        if (mode === 'left') pos.set(b.id, { x: minX, y: b.y });
+        if (mode === 'right') pos.set(b.id, { x: maxR - b.width, y: b.y });
+        if (mode === 'center') pos.set(b.id, { x: cx - b.width / 2, y: b.y });
+        if (mode === 'top') pos.set(b.id, { x: b.x, y: minY });
+        if (mode === 'bottom') pos.set(b.id, { x: b.x, y: maxB - b.height });
+        if (mode === 'middle') pos.set(b.id, { x: b.x, y: cy - b.height / 2 });
+      }
+      if (mode === 'distribute-h' || mode === 'distribute-v') {
+        const horiz = mode === 'distribute-h';
+        const sorted = [...box].sort((a, b) => (horiz ? a.x - b.x : a.y - b.y));
+        const total = sorted.reduce((acc, b) => acc + (horiz ? b.width : b.height), 0);
+        const span = horiz ? maxR - minX : maxB - minY;
+        const gap = (span - total) / (sorted.length - 1);
+        let cur = horiz ? minX : minY;
+        for (const b of sorted) {
+          pos.set(b.id, horiz ? { x: cur, y: b.y } : { x: b.x, y: cur });
+          cur += (horiz ? b.width : b.height) + gap;
+        }
+      }
+      const labels: Record<AlignMode, string> = {
+        left: 'Align Left', right: 'Align Right', center: 'Align Center', top: 'Align Top', bottom: 'Align Bottom',
+        middle: 'Align Middle', 'distribute-h': 'Distribute Horizontally', 'distribute-v': 'Distribute Vertically',
+      };
+      get().commit(labels[mode], d => {
+        for (const n of d.nodes) {
+          const p = pos.get(n.id);
+          if (p && (p.x !== n.position.x || p.y !== n.position.y)) n.position = { x: Math.round(p.x), y: Math.round(p.y) };
+        }
+      });
     },
 
     deleteElements: (nodeIds, edgeIds) => {
@@ -303,7 +437,11 @@ export const useModelStore = create<ModelState>()((set, get) => {
     },
 
     updateDataRow: (kind, index, row) => {
-      get().commit(`Edit ${row.name}`, d => { (d.dataModules[kind] as DataRow[])[index] = row; });
+      const before = get().model.dataModules[kind][index];
+      get().commit(`Edit ${row.name}`, d => {
+        (d.dataModules[kind] as DataRow[])[index] = row;
+        if (before && before.name !== row.name) renameReferences(d, kind, before.name, row.name);
+      });
     },
 
     deleteDataRow: (kind, index) => {

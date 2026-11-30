@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react';
 import { useModelStore, type DataRow } from '../store/modelStore';
-import { useUIStore, type SpreadsheetTab } from '../store/uiStore';
+import { useUIStore, type DataTab, type SpreadsheetTab } from '../store/uiStore';
 import type { ArenaModel } from '../modules/types';
 import { findReferences, DATA_KIND_LABEL, type DataKind } from '../modules/references';
 import { nextNumberedName } from '../modules/naming';
 import DialogBase from './dialogs/DialogBase';
+import { TextCell } from './cells';
+import ModuleSheet from './ModuleSheet';
 
 // ---------------------------------------------------------------------------
 // Arena-style spreadsheet for the data modules. One generic sheet driven by
@@ -14,7 +16,8 @@ import DialogBase from './dialogs/DialogBase';
 // still referenced by a module.
 // ---------------------------------------------------------------------------
 
-const TABS: SpreadsheetTab[] = ['Entity', 'Queue', 'Resource', 'Variable', 'Schedule', 'Set'];
+const DATA_TABS: DataTab[] = ['Entity', 'Queue', 'Resource', 'Variable', 'Schedule', 'Set'];
+const isDataTab = (t: SpreadsheetTab): t is DataTab => (DATA_TABS as string[]).includes(t);
 
 const TIME_UNITS = ['Seconds', 'Minutes', 'Hours', 'Days'];
 
@@ -43,7 +46,7 @@ interface SheetDef {
   newRow: (name: string) => DataRow;
 }
 
-const SHEETS: Record<SpreadsheetTab, SheetDef> = {
+const SHEETS: Record<DataTab, SheetDef> = {
   Entity: {
     kind: 'entities',
     columns: [
@@ -150,44 +153,6 @@ function parseCell(col: Column, text: string, rows: RowRecord[], rowIndex: numbe
   }
 }
 
-function TextCell({ value, onCommit, testId }: {
-  value: string;
-  onCommit: (text: string) => void;
-  testId?: string;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(value);
-  const cancelled = useRef(false);
-
-  const start = () => { setDraft(value); cancelled.current = false; setEditing(true); };
-
-  if (!editing) {
-    return (
-      <td onClick={start} style={{ cursor: 'text' }} data-testid={testId}>{value}</td>
-    );
-  }
-  return (
-    <td>
-      <input
-        autoFocus
-        data-testid={testId ? `${testId}-input` : undefined}
-        value={draft}
-        onFocus={e => e.currentTarget.select()}
-        onChange={e => setDraft(e.target.value)}
-        onBlur={() => {
-          setEditing(false);
-          if (!cancelled.current && draft !== value) onCommit(draft);
-        }}
-        onKeyDown={e => {
-          if (e.key === 'Enter') { e.currentTarget.blur(); }
-          if (e.key === 'Escape') { cancelled.current = true; e.stopPropagation(); e.currentTarget.blur(); }
-        }}
-        style={{ width: '100%', border: 'none', outline: '1px solid #0078d4', fontSize: 11, padding: '0 2px', background: 'white' }}
-      />
-    </td>
-  );
-}
-
 function ListEditorDialog({ title, columns, rows, newRow, onSave, onClose }: {
   title: string;
   columns: ListColumn[];
@@ -260,7 +225,7 @@ function ListEditorDialog({ title, columns, rows, newRow, onSave, onClose }: {
   );
 }
 
-function DataSheet({ tab }: { tab: SpreadsheetTab }) {
+function DataSheet({ tab }: { tab: DataTab }) {
   const def = SHEETS[tab];
   const model = useModelStore(s => s.model);
   const rows = model.dataModules[def.kind] as unknown as RowRecord[];
@@ -430,6 +395,9 @@ function DataSheet({ tab }: { tab: SpreadsheetTab }) {
 export default function SpreadsheetView() {
   const tab = useUIStore(s => s.activeSpreadsheetTab);
   const setTab = useUIStore(s => s.setActiveSpreadsheetTab);
+  // Arena shows the spreadsheet of the module type last selected, next to the data modules.
+  const moduleTab = isDataTab(tab) ? null : tab;
+  const tabs: SpreadsheetTab[] = [...(moduleTab ? [moduleTab] : []), ...DATA_TABS];
 
   return (
     <div style={{
@@ -439,7 +407,7 @@ export default function SpreadsheetView() {
       borderTop: '2px solid var(--chrome-border)',
     }}>
       <div role="tablist" style={{ display: 'flex', borderBottom: '1px solid var(--chrome-border)', background: 'var(--chrome-bg)', flexShrink: 0 }}>
-        {TABS.map(t => (
+        {tabs.map(t => (
           <div
             key={t}
             role="tab"
@@ -454,6 +422,7 @@ export default function SpreadsheetView() {
               borderBottom: tab === t ? '1px solid white' : 'none',
               marginBottom: tab === t ? -1 : 0,
               fontWeight: tab === t ? 'bold' : 'normal',
+              fontStyle: isDataTab(t) ? 'normal' : 'italic',
             }}
           >
             {t}
@@ -461,9 +430,8 @@ export default function SpreadsheetView() {
         ))}
       </div>
       <div style={{ flex: 1, overflow: 'hidden' }}>
-        <DataSheet tab={tab} key={tab} />
+        {isDataTab(tab) ? <DataSheet tab={tab} key={tab} /> : <ModuleSheet type={tab} key={tab} />}
       </div>
     </div>
   );
 }
-

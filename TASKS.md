@@ -1,10 +1,10 @@
 # LikeArena — Task Tracking
 
 ## CURRENT CHECKPOINT
-Upgrade plan in docs/UPGRADE_SPEC.md. Phase A (editing + files) and Phase C (engine) are COMPLETE.
-Course booklet coverage: docs/BOOKLET_COVERAGE.md (added phases E, F).
-NEXT: Phase B (editor: N-way Decide exits, connection rules, auto Resource/Queue, Check Model F4 + Find,
-module spreadsheets, remove decorative UI), then D (animation), E (Advanced Process), F (Advanced Transfer).
+Upgrade plan in docs/UPGRADE_SPEC.md. Phases A (editing + files), B (editor) and C (engine) are COMPLETE.
+Course booklet coverage: docs/BOOKLET_COVERAGE.md.
+NEXT (recommended): F (Advanced Transfer: Station/Route/Sequence, Transporter, Conveyor, ReadWrite),
+then E (Hold/Signal, Failure, Match), then D (animation + Pause/Step/Fast-Forward).
 
 Both servers running:
 - Frontend: http://localhost:5173
@@ -34,7 +34,16 @@ Both servers running:
 - [x] Run Setup: base time units, seed, infinite length; Create/Assign/Record dialog fixes
 - [x] Tests: 130 pytest (M/M/1, M/M/c Erlang C, Little), 39 Vitest, 21 Playwright
 
-## Upgrade Phases B, D, E, F — see docs/UPGRADE_SPEC.md §6 and docs/BOOKLET_COVERAGE.md
+## Upgrade Phase B — Editor (COMPLETE)
+- [x] Exit points per module (frontend/src/modules/exits.ts = backend required_exits); N-Way Decide exits cond0.. + else
+- [x] Connection rules (one per exit, no entry into Create, no self), removed exits drop their connections
+- [x] Auto-create Resource / Process queue / entity types; rename propagation; unique module names in dialogs
+- [x] Check Model (F4) + run errors in an Errors/Warnings window with Find
+- [x] Module spreadsheets (all 8 types, distribution cells as Arena expressions), Auto-Connect, Arrange align/distribute
+- [x] Dialog inputs keep typed text (decimals), Process resources accept new names; decorative UI removed
+- [x] Tests: 49 Vitest, 30 Playwright
+
+## Upgrade Phases D, E, F — see docs/UPGRADE_SPEC.md §6 and docs/BOOKLET_COVERAGE.md
 
 ## In Progress — Phase 4/5
 - [ ] Entity animation on canvas during simulation playback

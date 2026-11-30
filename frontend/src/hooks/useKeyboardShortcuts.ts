@@ -24,7 +24,7 @@ export function isEditableTarget(target: EventTarget | null): boolean {
  */
 export function handleShortcut(e: KeyboardEvent): boolean {
   const ui = useUIStore.getState();
-  if (ui.messageBox) return false;
+  if (ui.messageBox || ui.issues) return false;
 
   const mod = e.metaKey || e.ctrlKey;
   const key = e.key.toLowerCase();
@@ -34,6 +34,12 @@ export function handleShortcut(e: KeyboardEvent): boolean {
     if (key === 's') { e.preventDefault(); if (!ui.openDialog) (e.shiftKey ? cmd.saveModelAs : cmd.saveModel)(); return true; }
     if (key === 'o') { e.preventDefault(); if (!ui.openDialog) cmd.openModel(); return true; }
     if (key === 'n' && e.ctrlKey) { e.preventDefault(); if (!ui.openDialog) cmd.newModel(); return true; }
+  }
+
+  if (e.key === 'F4' && !mod) {
+    e.preventDefault();
+    if (!ui.openDialog) cmd.checkModel();
+    return true;
   }
 
   if (e.key === 'F5' && !mod) {

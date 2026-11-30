@@ -213,18 +213,6 @@ export function openProperties(nodeId?: string) {
 // --- Run ---------------------------------------------------------------------------
 
 
-/** Prefix with the module name unless the message already names it. */
-function withModule(issue: RunIssue): string {
-  const n = issue.moduleId ? model().model.nodes.find(x => x.id === issue.moduleId) : undefined;
-  return n && !issue.message.includes(`'${n.config.name}'`) ? `[${n.config.name}] ${issue.message}` : issue.message;
-}
-
-function formatIssues(issues: RunIssue[], max = 12): string {
-  const lines = issues.slice(0, max).map(i => `• ${i.message}`);
-  if (issues.length > max) lines.push(`… and ${issues.length - max} more`);
-  return lines.join('\n');
-}
-
 /** Run > Go: checks the model on the server and runs all replications. */
 export async function runSimulation(): Promise<void> {
   const run = useRunStore.getState();
@@ -269,15 +257,11 @@ export async function runSimulation(): Promise<void> {
     }
     useRunStore.getState().failRun(message, errors, warnings);
     status(message);
-    // Select the first module with an error so it is easy to find.
-    const first = errors.find(e => e.moduleId && doc.nodes.some(n => n.id === e.moduleId));
-    if (first?.moduleId) model().setSelection([first.moduleId], []);
-    await ui().showMessageBox({
-      title: 'Errors/Warnings',
-      message: errors.length ? `${message}\n\n${formatIssues(errors.map(e => ({ ...e, message: withModule(e) })))}` : message,
-      buttons: ['OK'],
-      icon: 'error',
-    });
+    if (errors.length || warnings.length) {
+      ui().showIssues({ title: 'Errors/Warnings', summary: message, items: [...errors, ...warnings] });
+    } else {
+      await showError('Run', message);
+    }
     return;
   }
 
@@ -290,4 +274,37 @@ export async function runSimulation(): Promise<void> {
 
 export function showReport() {
   if (useRunStore.getState().results) useRunStore.getState().setReportOpen(true);
+}
+
+/** Run > Check Model (F4): lists every error and warning without running. */
+export async function checkModel(): Promise<void> {
+  const doc = model().model;
+  let body: { valid: boolean; errors: RunIssue[]; warnings: RunIssue[] };
+  try {
+    const r = await fetch('/api/validate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: doc }),
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    body = await r.json();
+  } catch {
+    await showError('Check Model', 'The simulation server is not reachable, so the model could not be checked.');
+    return;
+  }
+  const items = [...body.errors, ...body.warnings];
+  if (!items.length) {
+    status('No errors or warnings in model.');
+    await ui().showMessageBox({ title: 'Check Model', message: 'No errors or warnings in model.', buttons: ['OK'], icon: 'info' });
+    return;
+  }
+  const ne = body.errors.length, nw = body.warnings.length;
+  const summary = `${ne} error${ne === 1 ? '' : 's'}, ${nw} warning${nw === 1 ? '' : 's'}.`;
+  status(`Check Model: ${summary}`);
+  ui().showIssues({ title: 'Errors/Warnings', summary, items });
+}
+
+export function align(mode: import('./store/modelStore').AlignMode) {
+  const n = model().selectedNodeIds.length;
+  if (n < 2) { status('Select two or more modules to align or distribute.'); return; }
+  model().alignSelection(mode);
+  status(model().past.at(-1)?.label ?? '');
 }

@@ -4,7 +4,7 @@ import type { DisposeConfig } from '../../modules/types';
 
 interface Props {
   config: DisposeConfig;
-  onSave: (config: DisposeConfig) => void;
+  onSave: (config: DisposeConfig) => boolean;
   onClose: () => void;
 }
 
@@ -12,8 +12,7 @@ export default function DisposeDialog({ config, onSave, onClose }: Props) {
   const [local, setLocal] = useState<DisposeConfig>({ ...config });
 
   const handleOk = () => {
-    onSave(local);
-    onClose();
+    if (onSave(local)) onClose();
   };
 
   return (
