@@ -4,6 +4,8 @@ import type {
   ArenaModel, DecideConfig, Distribution, ModuleConfig, ProcessConfig, AssignConfig,
 } from '../modules/types';
 import { formatDist, parseDist } from '../modules/distText';
+import { TRANSFER_SCHEMA, refOptions } from '../modules/transferSchema';
+import type { ModuleType } from '../modules/types';
 import { TextCell } from './cells';
 import * as cmd from '../commands';
 
@@ -61,7 +63,7 @@ function distCols(field: string, label: string): MCol[] {
 
 const nameCol: MCol = { key: 'name', label: 'Name', width: 130, kind: 'text' };
 
-const COLUMNS: Record<ModuleTab, MCol[]> = {
+const BASIC_COLUMNS: Partial<Record<ModuleTab, MCol[]>> = {
   Create: [
     nameCol,
     { key: 'entityType', label: 'Entity Type', width: 100, kind: 'text' },
@@ -146,12 +148,32 @@ const COLUMNS: Record<ModuleTab, MCol[]> = {
   ],
 };
 
+/** Spreadsheet columns of the Advanced Transfer / ReadWrite modules, from their schema. */
+function schemaColumns(type: ModuleType): MCol[] {
+  const cols: MCol[] = [nameCol];
+  for (const f of TRANSFER_SCHEMA[type] ?? []) {
+    const inactive = f.visible ? (c: Cfg) => !f.visible!(c) : undefined;
+    if (f.kind === 'dist') cols.push(...distCols(f.key, f.label));
+    else if (f.kind === 'select') cols.push({ key: f.key, label: f.label, width: 120, kind: 'select', options: f.options, inactive });
+    else if (f.kind === 'ref') cols.push({ key: f.key, label: f.label, width: 120, kind: 'select', inactive, options: m => ['', ...refOptions(m, f.ref!)] });
+    else if (f.kind === 'targets') {
+      cols.push({ key: f.key, label: f.label, width: 200, kind: 'summary',
+        summary: c => ((c[f.key] as { target: string }[]) ?? []).map(a => a.target).join(', ') || '—' });
+    } else if (f.key === 'numberOfCells') {
+      cols.push({ key: f.key, label: f.label, width: 80, kind: 'text', inactive, set: (c, v) => ({ ...c, [f.key]: exprOrNumber(String(v)) }) });
+    } else cols.push({ key: f.key, label: f.label, width: 120, kind: 'text', inactive });
+  }
+  return cols;
+}
+
+const columnsFor = (type: ModuleTab): MCol[] => BASIC_COLUMNS[type] ?? schemaColumns(type);
+
 export default function ModuleSheet({ type }: { type: ModuleTab }) {
   const model = useModelStore(s => s.model);
   const selected = useModelStore(s => s.selectedNodeIds);
   const setStatus = useUIStore(s => s.setStatusMessage);
   const nodes = model.nodes.filter(n => n.type === type);
-  const cols = COLUMNS[type];
+  const cols = columnsFor(type);
 
   const commit = (nodeId: string, cfg: Cfg) => {
     const err = useModelStore.getState().updateNodeConfig(nodeId, cfg as unknown as ModuleConfig);

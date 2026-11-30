@@ -57,6 +57,12 @@ const SECTIONS: SectionDef[] = [
       N('NumberScheduled', 'Number Scheduled'), F('ScheduledUtilization', 'Scheduled Utilization'),
       C('TotalNumberSeized', 'Total Number Seized')] },
   ] },
+  { id: 'transporter', title: 'Transporter', category: 'transporters', groups: [
+    { title: 'Usage', stats: [N('NumberBusy', 'Number Busy'), F('Utilization', 'Utilization')] },
+  ] },
+  { id: 'conveyor', title: 'Conveyor', category: 'conveyors', groups: [
+    { title: 'Usage', stats: [N('CellsOccupied', 'Number of Cells Occupied'), F('Utilization', 'Utilization')] },
+  ] },
   { id: 'tally', title: 'User Specified — Tally', category: 'tallies', groups: [
     { title: 'Tally', stats: [N('Average', 'Average'), N('Minimum', 'Minimum Value'), N('Maximum', 'Maximum Value'),
       C('Observations', 'Observations')] },

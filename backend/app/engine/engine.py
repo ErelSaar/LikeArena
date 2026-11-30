@@ -27,7 +27,9 @@ import numpy as np
 import simpy
 
 from .expressions import CompiledExpression, ExpressionError
-from .model import CompiledModel, NodeSpec, QueueSpec, ResourceSpec, ScheduleSpec
+from .model import (
+    CompiledModel, ConveyorSpec, NodeSpec, QueueSpec, ResourceSpec, ScheduleSpec, TransporterSpec,
+)
 from .statistics import Counter, Tally, TimePersistent
 
 MAX_EVENTS_LOGGED = 20_000
@@ -53,7 +55,7 @@ class SimulationLimitError(SimulationError):
 
 class Entity:
     __slots__ = ('serial', 'type', 'create_time', 'attrs', 'picture', 'va', 'nva', 'wait',
-                 'transfer', 'other', 'held', 'members')
+                 'transfer', 'other', 'held', 'members', 'station', 'sequence', 'jobstep', 'unit', 'slot')
 
     def __init__(self, serial: int, etype: str, create_time: float):
         self.serial = serial
@@ -64,6 +66,11 @@ class Entity:
         self.va = self.nva = self.wait = self.transfer = self.other = 0.0
         self.held: dict[str, float] = {}
         self.members: Optional[list['Entity']] = None
+        self.station: Optional[str] = None      # current station key (Advanced Transfer)
+        self.sequence: Optional[int] = None     # Entity.Sequence
+        self.jobstep = 0                        # Entity.Jobstep
+        self.unit: Optional['TransporterUnit'] = None
+        self.slot: Optional['ConveyorSlot'] = None
 
     def times(self) -> tuple[float, float, float, float, float]:
         return self.va, self.nva, self.wait, self.transfer, self.other
@@ -156,6 +163,65 @@ class ResourceState:
         self.capacity = cap
         self.tp_sched.update(now, cap)
         self.tp_util.update(now, self._util())
+
+
+class TransporterUnit:
+    __slots__ = ('index', 'location', 'busy', 'owner')
+
+    def __init__(self, index: int, location: str):
+        self.index = index
+        self.location = location
+        self.busy = False
+        self.owner: Optional['TransporterState'] = None
+
+
+class TransporterState:
+    def __init__(self, spec: TransporterSpec, now: float):
+        self.spec = spec
+        self.units = [TransporterUnit(i, spec.initial) for i in range(spec.units)]
+        for u in self.units:
+            u.owner = self
+        self.waiting: list[Waiter] = []
+        self.busy = TimePersistent(now, 0)
+        self.last_index = -1
+
+    def distance(self, a: str, b: str) -> Optional[float]:
+        if a == b:
+            return 0.0
+        return self.spec.distances.get((a, b))
+
+
+class ConveyorSlot:
+    __slots__ = ('entity', 'conveyor', 'front', 'size', 'moving', 'dest', 'event', 'start')
+
+    def __init__(self, entity: Entity, conveyor: 'ConveyorState', front: int, size: int):
+        self.entity = entity
+        self.conveyor = conveyor
+        self.front = front
+        self.size = size
+        self.moving = False
+        self.dest: Optional[str] = None
+        self.event: Optional[simpy.Event] = None
+        self.start = 0.0
+
+
+class ConveyorState:
+    def __init__(self, spec: ConveyorSpec, now: float):
+        self.spec = spec
+        self.active = spec.active
+        self.occ: dict[int, ConveyorSlot] = {}
+        self.slots: list[ConveyorSlot] = []
+        self.waiting: list[Waiter] = []
+        self.kick: Optional[simpy.Event] = None
+        self.cells = TimePersistent(now, 0)
+        self.exit_freed: dict[int, float] = {}   # cell -> time it was freed by an Exit
+
+    def cells_of(self, front: int, size: int) -> list[int]:
+        n = self.spec.cells
+        return [(front - k) % n for k in range(size)] if self.spec.loop else [front - k for k in range(size)]
+
+    def next_cell(self, front: int) -> int:
+        return (front + 1) % self.spec.cells if self.spec.loop else front + 1
 
 
 class ProcessStats:
@@ -263,6 +329,10 @@ class Replication:
                     self.variable_freq[k] = {}
         self.tally_obs: dict[str, list[float]] = {}
         self.batches: dict[str, dict[Any, list[Waiter]]] = {}
+        self.transporters = {k: TransporterState(t, now) for k, t in cm.transporters.items()}
+        self.conveyors = {k: ConveyorState(cv, now) for k, cv in cm.conveyors.items()}
+        self.file_pos: dict[str, int] = {k: 0 for k in cm.files}
+        self.number_to_station = {v: k for k, v in cm.station_numbers.items()}
 
     # ----- EvalContext ---------------------------------------------------------
     def now(self) -> float:
@@ -291,6 +361,12 @@ class Replication:
             raise ExpressionError(f"'{name}' is used where there is no entity")
         if name == 'entity.createtime':
             return entity.create_time
+        if name == 'entity.station':
+            return float(self.cm.station_numbers.get(entity.station, 0)) if entity.station else 0.0
+        if name == 'entity.sequence':
+            return float(entity.sequence or 0)
+        if name == 'entity.jobstep':
+            return float(entity.jobstep)
         return float(entity.serial)
 
     def ref(self, func: str, name: str) -> float:
@@ -389,6 +465,10 @@ class Replication:
         for t in self.tallies.values():
             t.clear()
         self.tally_obs.clear()
+        for ts in self.transporters.values():
+            ts.busy.clear(now)
+        for cs in self.conveyors.values():
+            cs.cells.clear(now)
         for k, tp in self.variable_stats.items():
             tp.clear(now)
             self.variable_freq[k] = {}
@@ -499,8 +579,8 @@ class Replication:
         terminate = self.cm.run.terminate
         while node_id is not None and entity is not None:
             node = self.cm.nodes[node_id]
-            if node.type == 'Process':
-                node_id = yield from self._process(entity, node)
+            if node.type in GENERATOR_MODULES:
+                node_id = yield from GENERATOR_MODULES[node.type](self, entity, node)
             else:
                 entity, node_id = self._instant(entity, node)
             if terminate is not None and self.stop_time is None and self._eval(terminate, None, None, 'terminating condition') != 0:
@@ -520,7 +600,31 @@ class Replication:
                 names = ', '.join(self.cm.resources[k].name for k in e.held)
                 raise SimulationError(f"'{node.name}': an entity was disposed while still holding {names}. "
                                       f"Release resources before disposing.", node.id)
+            if e.unit is not None:
+                raise SimulationError(f"'{node.name}': an entity was disposed while it still has transporter "
+                                      f"'{e.unit.owner.spec.name}'. Use a Free module first.", node.id)
+            if e.slot is not None:
+                raise SimulationError(f"'{node.name}': an entity was disposed while still on conveyor "
+                                      f"'{e.slot.conveyor.spec.name}'. Use an Exit module first.", node.id)
             return None, None
+        if t == 'Station':
+            e.station = c['station']
+            self._log(e, 'station', node.id)
+            return e, self._next(node, 'out')
+        if t == 'Free':
+            self._free(e, node)
+            return e, self._next(node, 'out')
+        if t == 'Exit':
+            self._exit_conveyor(e, node)
+            return e, self._next(node, 'out')
+        if t in ('Start', 'Stop'):
+            cs = self.conveyors[c['conveyor']]
+            cs.active = t == 'Start'
+            self._kick(cs)
+            self._log(e, t.lower(), node.id)
+            return e, self._next(node, 'out')
+        if t == 'ReadWrite':
+            return self._read(e, node)
         if t == 'Decide':
             return e, self._decide(e, node)
         if t == 'Assign':
@@ -618,7 +722,9 @@ class Replication:
     # ----- Assign ------------------------------------------------------------------------
     def _assign(self, e: Entity, node: NodeSpec) -> None:
         for kind, key, indices, value in node.c['items']:
-            if kind == 'attribute':
+            if kind == 'attribute' and key in SYSTEM_ATTRIBUTES:
+                self._set_system(e, key, self._eval(value, e, node, f"value for {key}"), node)
+            elif kind == 'attribute':
                 e.attrs[key] = self._eval(value, e, node, f"value for attribute '{key}'")
             elif kind == 'variable':
                 v = self._eval(value, e, node, f"value for variable '{key}'")
@@ -750,6 +856,357 @@ class Replication:
             self.env.process(self._flow(d, dup_target))
         return e, self._next(node, 'original')
 
+    # ----- Advanced Transfer: stations, routes, sequences ------------------------------
+    def _set_system(self, e: Entity, key: str, value: float, node: NodeSpec) -> None:
+        if key == 'entity.sequence':
+            n = int(value)
+            if n not in self.cm.sequences:
+                raise SimulationError(f"'{node.name}': there is no sequence number {value:g}.", node.id)
+            e.sequence, e.jobstep = n, 0
+        elif key == 'entity.jobstep':
+            e.jobstep = int(value)
+        else:
+            e.station = self._station_by_number(value, node)
+
+    def _station_by_number(self, value: float, node: NodeSpec) -> str:
+        key = self.number_to_station.get(int(value)) if value == int(value) else None
+        if key is None:
+            raise SimulationError(f"'{node.name}': {value:g} is not a station number.", node.id)
+        return key
+
+    def _set_target(self, e: Entity, target: tuple, value: float, node: NodeSpec) -> None:
+        kind, key, indices = target
+        if kind == 'system':
+            self._set_system(e, key, value, node)
+        elif kind == 'attribute':
+            e.attrs[key] = value
+        else:
+            idx = [int(self._eval(i, e, node, 'index')) for i in indices]
+            try:
+                if not idx:
+                    self._set_scalar(key, value)
+                elif min(idx) < 1:
+                    raise IndexError
+                elif len(idx) == 1:
+                    self.variables[key][idx[0] - 1] = value
+                else:
+                    self.variables[key][idx[0] - 1][idx[1] - 1] = value
+            except IndexError:
+                raise SimulationError(f"'{node.name}': index {tuple(idx)} is out of range for variable "
+                                      f"'{self.cm.variables[key].name}'.", node.id) from None
+
+    def _destination(self, e: Entity, node: NodeSpec) -> str:
+        kind, arg = node.c['dest']
+        if kind == 'station':
+            return arg
+        if kind == 'sequence':
+            if not e.sequence:
+                raise SimulationError(f"'{node.name}': the entity has no sequence. Assign Entity.Sequence first.", node.id)
+            seq = self.cm.sequences[e.sequence]
+            e.jobstep += 1
+            if e.jobstep > len(seq.steps):
+                raise SimulationError(f"'{node.name}': sequence '{seq.name}' has no step {e.jobstep}.", node.id)
+            step = seq.steps[e.jobstep - 1]
+            for target_kind, key, indices, value in step.assignments:
+                self._set_target(e, (target_kind, key, indices), self._eval(value, e, node, f"sequence '{seq.name}' assignment"), node)
+            return step.station
+        value = e.attrs.get(arg, 0.0) if kind == 'attribute' else self._eval(arg, e, node, 'destination')
+        return self._station_by_number(value, node)
+
+    def _station_node(self, key: str, node: NodeSpec) -> str:
+        nid = self.cm.stations.get(key)
+        if nid is None:
+            raise SimulationError(f"'{node.name}': station '{key}' has no Station module.", node.id)
+        return nid
+
+    def _route(self, e: Entity, node: NodeSpec) -> Generator:
+        dest = self._destination(e, node)
+        t = self._eval_dist(node.c['time'], e, node, 'Route Time') * node.c['time_factor']
+        self._log(e, 'route', node.id, to=self.cm.station_names.get(dest, dest), duration=t)
+        if t > 0:
+            yield self.env.timeout(t)
+        e.transfer += t
+        e.station = dest
+        return self._station_node(dest, node)
+
+    # ----- transporters -------------------------------------------------------------------
+    def _need_station(self, e: Entity, node: NodeSpec) -> str:
+        if e.station is None:
+            raise SimulationError(f"'{node.name}': the entity is not at a station. Send it through a Station "
+                                  f"module first.", node.id)
+        return e.station
+
+    def _distance(self, ts: TransporterState, a: str, b: str, node: NodeSpec) -> float:
+        d = ts.distance(a, b)
+        if d is None:
+            names = self.cm.station_names
+            raise SimulationError(f"'{node.name}': transporter '{ts.spec.name}' has no distance from "
+                                  f"'{names.get(a, a)}' to '{names.get(b, b)}' in its distance set.", node.id)
+        return d
+
+    def _request(self, e: Entity, node: NodeSpec) -> Generator:
+        c = node.c
+        ts = self.transporters[c['transporter']]
+        self._need_station(e, node)
+        if e.unit is not None:
+            raise SimulationError(f"'{node.name}': the entity already has a transporter.", node.id)
+        q = self.queues[c['queue'].key]
+        self.seq += 1
+        w = Waiter(e, [], self.env.event(), self.env.now, self.seq, c['priority'], q, (node, c['rule']))
+        q.add(w, self.env.now)
+        ts.waiting.append(w)
+        self._log(e, 'request', node.id)
+        self._allocate_transporter(ts)
+        yield w.event
+        return self._next(node, 'out')
+
+    def _pick_unit(self, ts: TransporterState, rule: str, station: str, node: NodeSpec) -> TransporterUnit:
+        idle = [u for u in ts.units if not u.busy]
+        if rule == 'Random':
+            return idle[int(self.rng.integers(len(idle)))]
+        if rule == 'Preferred Order':
+            return idle[0]
+        if rule in ('Smallest Distance', 'Largest Distance'):
+            sign = 1 if rule == 'Smallest Distance' else -1
+            return min(idle, key=lambda u: (sign * self._distance(ts, u.location, station, node), u.index))
+        n = len(ts.units)   # Cyclical
+        for k in range(1, n + 1):
+            u = ts.units[(ts.last_index + k) % n]
+            if not u.busy:
+                return u
+        return idle[0]
+
+    def _allocate_transporter(self, ts: TransporterState) -> None:
+        while ts.waiting and any(not u.busy for u in ts.units):
+            w = min(ts.waiting, key=lambda x: (x.priority, x.enter_time, x.seq))
+            ts.waiting.remove(w)
+            node, rule = w.group
+            e = w.entity
+            unit = self._pick_unit(ts, rule, e.station, node)
+            unit.busy = True
+            ts.last_index = unit.index
+            ts.busy.add(self.env.now, 1)
+            e.wait += w.queue.remove(w, self.env.now)
+            e.unit = unit
+            self.env.process(self._move_empty(ts, unit, w, node))
+
+    def _move_empty(self, ts: TransporterState, unit: TransporterUnit, w: Waiter, node: NodeSpec) -> Generator:
+        e = w.entity
+        t = self._distance(ts, unit.location, e.station, node) / ts.spec.velocity
+        if t > 0:
+            yield self.env.timeout(t)
+        e.wait += t
+        unit.location = e.station
+        self._log(e, 'allocate', node.id, transporter=ts.spec.name, unit=unit.index + 1)
+        w.event.succeed()
+
+    def _transport(self, e: Entity, node: NodeSpec) -> Generator:
+        ts = self.transporters[node.c['transporter']]
+        unit = e.unit
+        if unit is None or unit.owner is not ts:
+            raise SimulationError(f"'{node.name}': the entity has no '{ts.spec.name}' transporter. Use a Request "
+                                  f"module first.", node.id)
+        start = self._need_station(e, node)
+        dest = self._destination(e, node)
+        t = self._distance(ts, start, dest, node) / ts.spec.velocity
+        self._log(e, 'transport', node.id, to=self.cm.station_names.get(dest, dest), duration=t)
+        if t > 0:
+            yield self.env.timeout(t)
+        e.transfer += t
+        unit.location = dest
+        e.station = dest
+        return self._station_node(dest, node)
+
+    def _free(self, e: Entity, node: NodeSpec) -> None:
+        ts = self.transporters[node.c['transporter']]
+        unit = e.unit
+        if unit is None or unit.owner is not ts:
+            raise SimulationError(f"'{node.name}': the entity has no '{ts.spec.name}' transporter to free.", node.id)
+        if e.station is not None:
+            unit.location = e.station
+        unit.busy = False
+        e.unit = None
+        ts.busy.add(self.env.now, -1)
+        self._log(e, 'free', node.id)
+        self._allocate_transporter(ts)
+
+    # ----- conveyors ---------------------------------------------------------------------
+    def _kick(self, cs: ConveyorState) -> None:
+        if cs.kick is not None and not cs.kick.triggered:
+            cs.kick.succeed()
+
+    def _access(self, e: Entity, node: NodeSpec) -> Generator:
+        c = node.c
+        cs = self.conveyors[c['conveyor']]
+        st = self._need_station(e, node)
+        if st not in cs.spec.station_cells:
+            raise SimulationError(f"'{node.name}': station '{self.cm.station_names.get(st, st)}' is not on conveyor "
+                                  f"'{cs.spec.name}'.", node.id)
+        if e.slot is not None:
+            raise SimulationError(f"'{node.name}': the entity is already on a conveyor.", node.id)
+        size = self._eval(c['cells'], e, node, '# of Cells')
+        if size < 1 or size != int(size) or size > cs.spec.cells:
+            raise SimulationError(f"'{node.name}': # of Cells must be a whole number between 1 and {cs.spec.cells}.", node.id)
+        q = self.queues[c['queue'].key]
+        self.seq += 1
+        w = Waiter(e, [], self.env.event(), self.env.now, self.seq, 0.0, q, int(size))
+        q.add(w, self.env.now)
+        cs.waiting.append(w)
+        self._try_access(cs)
+        yield w.event
+        return self._next(node, 'out')
+
+    def _try_access(self, cs: ConveyorState) -> None:
+        for w in list(cs.waiting):
+            size = w.group
+            p = cs.spec.station_cells[w.entity.station]
+            front = p if cs.spec.loop else max(p, size - 1)
+            cells = cs.cells_of(front, size)
+            if any(cell in cs.occ for cell in cells):
+                continue
+            slot = ConveyorSlot(w.entity, cs, front, size)
+            slot.start = self.env.now
+            for cell in cells:
+                cs.occ[cell] = slot
+            cs.slots.append(slot)
+            cs.cells.update(self.env.now, len(cs.occ))
+            cs.waiting.remove(w)
+            w.entity.wait += w.queue.remove(w, self.env.now)
+            w.entity.slot = slot
+            w.event.succeed()
+
+    def _convey(self, e: Entity, node: NodeSpec) -> Generator:
+        cs = self.conveyors[node.c['conveyor']]
+        slot = e.slot
+        if slot is None or slot.conveyor is not cs:
+            raise SimulationError(f"'{node.name}': the entity is not on conveyor '{cs.spec.name}'. Use an Access "
+                                  f"module first.", node.id)
+        dest = self._destination(e, node)
+        if dest not in cs.spec.station_cells:
+            raise SimulationError(f"'{node.name}': station '{self.cm.station_names.get(dest, dest)}' is not on "
+                                  f"conveyor '{cs.spec.name}'.", node.id)
+        target = cs.spec.station_cells[dest]
+        if not cs.spec.loop and target < slot.front:
+            raise SimulationError(f"'{node.name}': conveyor '{cs.spec.name}' cannot move backwards to "
+                                  f"'{self.cm.station_names.get(dest, dest)}'.", node.id)
+        self._log(e, 'convey', node.id, to=self.cm.station_names.get(dest, dest))
+        start = self.env.now
+        if slot.front != target:
+            slot.moving, slot.dest, slot.event = True, dest, self.env.event()
+            self._kick(cs)
+            yield slot.event
+        e.transfer += self.env.now - start
+        e.station = dest
+        return self._station_node(dest, node)
+
+    def _exit_conveyor(self, e: Entity, node: NodeSpec) -> None:
+        cs = self.conveyors[node.c['conveyor']]
+        slot = e.slot
+        if slot is None or slot.conveyor is not cs:
+            raise SimulationError(f"'{node.name}': the entity is not on conveyor '{cs.spec.name}'.", node.id)
+        for cell in cs.cells_of(slot.front, slot.size):
+            if cs.occ.get(cell) is slot:
+                del cs.occ[cell]
+                cs.exit_freed[cell] = self.env.now
+        cs.slots.remove(slot)
+        e.slot = None
+        cs.cells.update(self.env.now, len(cs.occ))
+        self._log(e, 'exit', node.id)
+        self._try_access(cs)
+        self._kick(cs)
+
+    def _can_move(self, cs: ConveyorState) -> bool:
+        if not cs.active or not any(s.moving for s in cs.slots):
+            return False
+        # A non-accumulating conveyor stops while any entity on it is not moving.
+        return cs.spec.accumulating or all(s.moving for s in cs.slots)
+
+    def _conveyor_motor(self, cs: ConveyorState) -> Generator:
+        while True:
+            if not self._can_move(cs):
+                cs.kick = self.env.event()
+                yield cs.kick
+                cs.kick = None
+                continue
+            yield self.env.timeout(cs.spec.tick)
+            # An entity that got on at this instant conveys at the same instant (Access then
+            # Convey); let those zero-time steps finish before deciding whether the belt moves.
+            settle = 0
+            while not self._can_move(cs) and settle < 10 and any(
+                    not s.moving and s.start == self.env.now for s in cs.slots):
+                yield self.env.timeout(0)
+                settle += 1
+            if self._can_move(cs):
+                self._advance(cs)
+
+    def _advance(self, cs: ConveyorState) -> None:
+        # One step covers the interval (now - tick, now]: an entity placed on the belt at `now`
+        # starts moving with the next step, and a cell freed by an Exit at `now` was still
+        # occupied during this step.
+        now = self.env.now
+        movers = {s for s in cs.slots if s.moving and s.start < now}
+        if cs.spec.accumulating:
+            changed = True
+            while changed:
+                changed = False
+                for s in list(movers):
+                    nxt = cs.next_cell(s.front)
+                    ahead = cs.occ.get(nxt)
+                    blocked = (ahead is not None and ahead is not s and ahead not in movers) or cs.exit_freed.get(nxt) == now
+                    if blocked:
+                        movers.discard(s)
+                        changed = True
+        for s in movers:
+            if not cs.spec.loop and s.front + 1 > cs.spec.cells:
+                raise SimulationError(f"An entity ran off the end of conveyor '{cs.spec.name}'.")
+        for s in movers:
+            for cell in cs.cells_of(s.front, s.size):
+                if cs.occ.get(cell) is s:
+                    del cs.occ[cell]
+        for s in movers:
+            s.front = cs.next_cell(s.front)
+            for cell in cs.cells_of(s.front, s.size):
+                cs.occ[cell] = s
+        for s in movers:
+            if s.front == cs.spec.station_cells[s.dest]:
+                s.moving = False
+                s.event.succeed()
+        self._try_access(cs)
+
+    # ----- ReadWrite -------------------------------------------------------------------
+    def _read(self, e: Entity, node: NodeSpec) -> tuple[Optional[Entity], Optional[str]]:
+        c = node.c
+        f = self.cm.files[c['file']]
+        pos = self.file_pos[c['file']]
+        if pos >= len(f.records):
+            if f.end_of_file == 'Rewind' and f.records:
+                pos = 0
+            elif f.end_of_file == 'Dispose':
+                self._log(e, 'dispose', node.id)
+                self._leave_wip(e)
+                return None, None
+            elif f.end_of_file == 'Ignore':
+                return e, self._next(node, 'out')
+            else:
+                raise SimulationError(f"'{node.name}': end of file '{f.name}' reached.", node.id)
+        record = f.records[pos]
+        self.file_pos[c['file']] = pos + 1
+        for i, target in enumerate(c['targets']):
+            if i >= len(record):
+                raise SimulationError(f"'{node.name}': record {pos + 1} of file '{f.name}' has only {len(record)} value(s).", node.id)
+            raw = record[i]
+            try:
+                value = float(raw)
+            except ValueError:
+                const = self.cm.symbols.constants.get(raw.strip().lower())
+                if const is None:
+                    raise SimulationError(f"'{node.name}': record {pos + 1} value '{raw}' is not a number, station "
+                                          f"or sequence name.", node.id) from None
+                value = const
+            self._set_target(e, target, value, node)
+        self._log(e, 'read', node.id)
+        return e, self._next(node, 'out')
+
     # ----- run --------------------------------------------------------------------------
     def run(self) -> dict[str, Any]:
         env = self.env
@@ -757,6 +1214,8 @@ class Replication:
         for r in self.resources.values():
             if r.spec.schedule is not None:
                 env.process(self._schedule_capacity(r, r.spec.schedule))
+        for cs in self.conveyors.values():
+            env.process(self._conveyor_motor(cs))
         if cm.run.warmup > 0:
             env.process(self._warmup())
         for node in cm.nodes.values():
@@ -841,6 +1300,14 @@ class Replication:
             }
         for key, counter in self.counters.items():
             out['counters'][self.counter_names.get(key, key)] = {'Value': counter.value}
+        out['transporters'] = {}
+        for ts in self.transporters.values():
+            busy = ts.busy.mean(t)
+            out['transporters'][ts.spec.name] = {'NumberBusy': busy, 'Utilization': busy / ts.spec.units}
+        out['conveyors'] = {}
+        for cs in self.conveyors.values():
+            occ = cs.cells.mean(t)
+            out['conveyors'][cs.spec.name] = {'CellsOccupied': occ, 'Utilization': occ / cs.spec.cells}
         frequencies: dict[str, dict[float, float]] = {}
         for key, tp in self.variable_stats.items():
             freq = dict(self.variable_freq[key])
@@ -856,6 +1323,18 @@ class Replication:
             'frequencies': frequencies,
         }
         return out
+
+
+SYSTEM_ATTRIBUTES = {'entity.station', 'entity.sequence', 'entity.jobstep'}
+
+GENERATOR_MODULES = {
+    'Process': Replication._process,
+    'Route': Replication._route,
+    'Request': Replication._request,
+    'Transport': Replication._transport,
+    'Access': Replication._access,
+    'Convey': Replication._convey,
+}
 
 
 class SimulationEngine:

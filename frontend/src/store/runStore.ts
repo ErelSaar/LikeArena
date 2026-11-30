@@ -25,7 +25,8 @@ export interface SummaryRow {
 }
 
 export type ReportCategory =
-  | 'system' | 'entities' | 'processes' | 'queues' | 'resources' | 'tallies' | 'counters' | 'variables';
+  | 'system' | 'entities' | 'processes' | 'queues' | 'resources' | 'transporters' | 'conveyors'
+  | 'tallies' | 'counters' | 'variables';
 
 export interface HistogramBin {
   from: number;

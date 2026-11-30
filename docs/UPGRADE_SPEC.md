@@ -1,6 +1,6 @@
 # LikeArena — אפיון שדרוג: התאמה להתנהגות Arena
 
-> סטטוס: **אושר** · שלבים A, B ו-C הושלמו (2026-11-30) · תאריך: 2026-11-30
+> סטטוס: **אושר** · שלבים A, B, C ו-F הושלמו (2026-11-30) · תאריך: 2026-11-30
 > מבוסס על סקירת קוד מלאה (frontend + backend) ובדיקה חיה בדפדפן.
 
 ---
@@ -217,7 +217,7 @@
 - Failure data module (ספירה וזמן) — רבנות 4, הפסקות מכונה ב-ROUTE
 - Seize / Delay / Release כמודולים נפרדים, Match, Statistic
 
-### שלב F — Advanced Transfer + קבצים (נוסף בעקבות חוברת התרגילים)
+### שלב F — Advanced Transfer + קבצים (נוסף בעקבות חוברת התרגילים) ✅ הושלם (Enter/Leave/PickStation ו-Write to File לא נכללו)
 - Station, Route, Sequence, Enter/Leave — המפעל (ROUTE)
 - Transporter, Distance, Request, Transport, Free — מלגזות, שינוע, בית מלאכה, מוסך
 - Conveyor, Segment, Access, Convey, Exit, Start/Stop — המסוע

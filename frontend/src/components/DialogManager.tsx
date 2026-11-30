@@ -12,6 +12,8 @@ import AssignDialog from './dialogs/AssignDialog';
 import RecordDialog from './dialogs/RecordDialog';
 import RunSetupDialog from './dialogs/RunSetupDialog';
 import AboutDialog from './dialogs/AboutDialog';
+import SchemaDialog from './dialogs/SchemaDialog';
+import { TRANSFER_SCHEMA } from '../modules/transferSchema';
 
 export default function DialogManager() {
   const store = useModelStore();
@@ -123,6 +125,12 @@ export default function DialogManager() {
         />
       );
     default:
+      if (TRANSFER_SCHEMA[openDialog]) {
+        return (
+          <SchemaDialog key={node.id} type={openDialog} config={config} model={store.model}
+            onSave={handleSave} onClose={ui.closeDialog} />
+        );
+      }
       return null;
   }
 }

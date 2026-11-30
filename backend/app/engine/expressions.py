@@ -57,10 +57,12 @@ class SymbolTable:
     queues: set[str] = field(default_factory=set)
     resources: set[str] = field(default_factory=set)
     counters: set[str] = field(default_factory=set)
+    # Named constants: station and sequence names evaluate to their number (as in Arena).
+    constants: dict[str, float] = field(default_factory=dict)
 
     def multiword_names(self) -> list[str]:
         """Names containing spaces, longest first (for greedy tokenising)."""
-        names = [n for n in list(self.variables) + list(self.attributes) if ' ' in n]
+        names = [n for n in list(self.variables) + list(self.attributes) + list(self.constants) if ' ' in n]
         return sorted(names, key=len, reverse=True)
 
 
@@ -313,7 +315,7 @@ def sample_distribution(rng: Any, name: str, args: tuple[float, ...]) -> float:
 
 
 DISTRIBUTIONS = {'expo', 'norm', 'tria', 'unif', 'weib', 'erla', 'logn', 'beta', 'gamm', 'pois', 'disc', 'cont'}
-SYSTEM_VALUES = {'tnow', 'entity.createtime', 'entity.serialnumber'}
+SYSTEM_VALUES = {'tnow', 'entity.createtime', 'entity.serialnumber', 'entity.station', 'entity.sequence', 'entity.jobstep'}
 
 
 # ---------------------------------------------------------------------------
@@ -537,6 +539,9 @@ class _Parser:
         if key in SYSTEM_VALUES:
             return lambda c, e: c.entity_value(e, key)
         if self.symbols is not None:
+            if key in self.symbols.constants and key not in self.symbols.variables and key not in self.symbols.attributes:
+                v = self.symbols.constants[key]
+                return lambda c, e: v
             if key in self.symbols.variables:
                 if self.symbols.variables[key][0]:
                     raise ExpressionError(f"Array '{raw}' needs an index, e.g. {raw}(1)")

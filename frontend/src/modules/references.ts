@@ -11,6 +11,12 @@ export const DATA_KIND_LABEL: Record<DataKind, string> = {
   variables: 'Variable',
   schedules: 'Schedule',
   sets: 'Set',
+  sequences: 'Sequence',
+  transporters: 'Transporter',
+  distances: 'Distance',
+  conveyors: 'Conveyor',
+  segments: 'Segment',
+  files: 'File',
 };
 
 /**
@@ -40,6 +46,16 @@ export function findReferences(model: ArenaModel, kind: DataKind, name: string):
       default:
         break;
     }
+    const c = node.config as unknown as Record<string, unknown>;
+    if (kind === 'transporters' && c.transporterName === name) add(label);
+    if (kind === 'conveyors' && c.conveyorName === name) add(label);
+    if (kind === 'files' && c.fileName === name) add(label);
+  }
+  if (kind === 'distances') {
+    for (const t of model.dataModules.transporters) if (t.distanceSet === name) add(`Transporter "${t.name}"`);
+  }
+  if (kind === 'segments') {
+    for (const c of model.dataModules.conveyors) if (c.segmentSet === name) add(`Conveyor "${c.name}"`);
   }
 
   if (kind === 'schedules') {

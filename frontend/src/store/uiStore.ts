@@ -1,14 +1,14 @@
 import { create } from 'zustand';
 
-export type DataTab = 'Entity' | 'Queue' | 'Resource' | 'Variable' | 'Schedule' | 'Set';
-export type ModuleTab = 'Create' | 'Dispose' | 'Process' | 'Decide' | 'Batch' | 'Separate' | 'Assign' | 'Record';
+import type { ModuleType } from '../modules/types';
+
+export type DataTab = 'Entity' | 'Queue' | 'Resource' | 'Variable' | 'Schedule' | 'Set'
+  | 'Sequence' | 'Transporter' | 'Distance' | 'Conveyor' | 'Segment' | 'File';
+export type ModuleTab = ModuleType;
 /** Spreadsheet shows a data module, or all flowchart modules of one type (Arena behaviour). */
 export type SpreadsheetTab = DataTab | ModuleTab;
 
-export type DialogType =
-  | 'Create' | 'Dispose' | 'Process' | 'Decide'
-  | 'Batch' | 'Separate' | 'Assign' | 'Record'
-  | 'RunSetup' | 'About' | null;
+export type DialogType = ModuleType | 'RunSetup' | 'About' | null;
 
 export interface MessageBoxRequest {
   title: string;

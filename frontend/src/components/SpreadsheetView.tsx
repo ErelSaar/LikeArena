@@ -16,7 +16,8 @@ import ModuleSheet from './ModuleSheet';
 // still referenced by a module.
 // ---------------------------------------------------------------------------
 
-const DATA_TABS: DataTab[] = ['Entity', 'Queue', 'Resource', 'Variable', 'Schedule', 'Set'];
+const DATA_TABS: DataTab[] = ['Entity', 'Queue', 'Resource', 'Variable', 'Schedule', 'Set',
+  'Sequence', 'Transporter', 'Distance', 'Conveyor', 'Segment', 'File'];
 const isDataTab = (t: SpreadsheetTab): t is DataTab => (DATA_TABS as string[]).includes(t);
 
 const TIME_UNITS = ['Seconds', 'Minutes', 'Hours', 'Days'];
@@ -26,13 +27,15 @@ interface ListColumn {
   label: string;
   kind: 'text' | 'number';
   min?: number;
+  /** Text column that may be left empty. */
+  optional?: boolean;
 }
 
 interface Column {
   key: string;
   label: string;
   width: number;
-  kind: 'text' | 'name' | 'int' | 'number' | 'numberOrExpr' | 'select' | 'checkbox' | 'list';
+  kind: 'text' | 'name' | 'int' | 'number' | 'numberOrExpr' | 'select' | 'checkbox' | 'list' | 'file';
   min?: number;
   options?: string[] | ((model: ArenaModel) => string[]);
   /** For 'list' columns: columns of the sub-table edited in a dialog. */
@@ -119,7 +122,92 @@ const SHEETS: Record<DataTab, SheetDef> = {
     ],
     newRow: name => ({ name, type: 'Resource', members: [] }),
   },
+  Sequence: {
+    kind: 'sequences',
+    columns: [
+      { key: 'name', label: 'Name', width: 140, kind: 'name' },
+      {
+        key: 'steps', label: 'Steps', width: 110, kind: 'list',
+        listColumns: [
+          { key: 'station', label: 'Station Name', kind: 'text' },
+          { key: 'assignments', label: 'Assignments (name = value; ...)', kind: 'text', optional: true },
+        ],
+        newListRow: () => ({ station: '', assignments: '' }),
+      },
+    ],
+    newRow: name => ({ name, steps: [] }),
+  },
+  Transporter: {
+    kind: 'transporters',
+    columns: [
+      { key: 'name', label: 'Name', width: 120, kind: 'name' },
+      { key: 'units', label: 'Number of Units', width: 90, kind: 'int', min: 1 },
+      { key: 'velocity', label: 'Velocity', width: 70, kind: 'number', min: 0.000001 },
+      { key: 'timeUnits', label: 'Per', width: 80, kind: 'select', options: TIME_UNITS },
+      { key: 'distanceSet', label: 'Distance Set', width: 110, kind: 'select', options: m => ['', ...m.dataModules.distances.map(d => d.name)] },
+      { key: 'initialStation', label: 'Initial Position (Station)', width: 140, kind: 'text' },
+    ],
+    newRow: name => ({ name, units: 1, velocity: 60, timeUnits: 'Minutes', distanceSet: '', initialStation: '' }),
+  },
+  Distance: {
+    kind: 'distances',
+    columns: [
+      { key: 'name', label: 'Name', width: 140, kind: 'name' },
+      {
+        key: 'entries', label: 'Station Pairs', width: 110, kind: 'list',
+        listColumns: [
+          { key: 'from', label: 'Beginning Station', kind: 'text' },
+          { key: 'to', label: 'Ending Station', kind: 'text' },
+          { key: 'distance', label: 'Distance', kind: 'number', min: 0 },
+        ],
+        newListRow: () => ({ from: '', to: '', distance: 0 }),
+      },
+    ],
+    newRow: name => ({ name, entries: [] }),
+  },
+  Conveyor: {
+    kind: 'conveyors',
+    columns: [
+      { key: 'name', label: 'Name', width: 120, kind: 'name' },
+      { key: 'segmentSet', label: 'Segment Name', width: 110, kind: 'select', options: m => ['', ...m.dataModules.segments.map(x => x.name)] },
+      { key: 'type', label: 'Type', width: 120, kind: 'select', options: ['Non-Accumulating', 'Accumulating'] },
+      { key: 'velocity', label: 'Velocity', width: 70, kind: 'number', min: 0.000001 },
+      { key: 'timeUnits', label: 'Per', width: 80, kind: 'select', options: TIME_UNITS },
+      { key: 'cellSize', label: 'Cell Size', width: 70, kind: 'number', min: 0.000001 },
+      { key: 'initialStatus', label: 'Initial Status', width: 90, kind: 'select', options: ['Active', 'Inactive'] },
+    ],
+    newRow: name => ({ name, segmentSet: '', velocity: 1, timeUnits: 'Minutes', cellSize: 1, type: 'Non-Accumulating', initialStatus: 'Active' }),
+  },
+  Segment: {
+    kind: 'segments',
+    columns: [
+      { key: 'name', label: 'Name', width: 140, kind: 'name' },
+      { key: 'beginningStation', label: 'Beginning Station', width: 130, kind: 'text' },
+      {
+        key: 'entries', label: 'Segments', width: 110, kind: 'list',
+        listColumns: [
+          { key: 'nextStation', label: 'Next Station', kind: 'text' },
+          { key: 'length', label: 'Length', kind: 'number', min: 0.000001 },
+        ],
+        newListRow: () => ({ nextStation: '', length: 10 }),
+      },
+    ],
+    newRow: name => ({ name, beginningStation: '', entries: [] }),
+  },
+  File: {
+    kind: 'files',
+    columns: [
+      { key: 'name', label: 'Name', width: 120, kind: 'name' },
+      { key: 'content', label: 'Contents', width: 200, kind: 'file' },
+      { key: 'delimiter', label: 'Structure', width: 90, kind: 'select', options: ['Comma', 'Whitespace'] },
+      { key: 'skipHeader', label: 'Skip Header', width: 70, kind: 'checkbox' },
+      { key: 'endOfFile', label: 'End of File Action', width: 110, kind: 'select', options: ['Dispose', 'Rewind', 'Error', 'Ignore'] },
+    ],
+    newRow: name => ({ name, content: '', delimiter: 'Comma', skipHeader: false, endOfFile: 'Dispose' }),
+  },
 };
+
+const MAX_FILE_BYTES = 1_000_000;
 
 type RowRecord = Record<string, unknown>;
 
@@ -175,7 +263,7 @@ function ListEditorDialog({ title, columns, rows, newRow, onSave, onClose }: {
           if (t === '' || !Number.isFinite(n) || n < (c.min ?? -Infinity)) { setError(`Row ${i + 1}: ${c.label} must be a number${c.min !== undefined ? ` ≥ ${c.min}` : ''}.`); return; }
           row[c.key] = n;
         } else {
-          if (!t) { setError(`Row ${i + 1}: ${c.label} cannot be empty.`); return; }
+          if (!t && !c.optional) { setError(`Row ${i + 1}: ${c.label} cannot be empty.`); return; }
           row[c.key] = t;
         }
       }
@@ -314,6 +402,29 @@ function DataSheet({ tab }: { tab: DataTab }) {
             <input type="checkbox" checked={!!v} aria-label={`${col.label} ${i + 1}`} onChange={e => commitCell(i, col, e.target.checked)} />
           </td>
         );
+      case 'file': {
+        const text = String(v ?? '');
+        const lines = text ? text.split(/\r?\n/).filter(l => l.trim()).length : 0;
+        const fileName = String(row.fileName ?? '');
+        return (
+          <td key={col.key}>
+            <label className="dialog-btn" style={{ fontSize: 10, padding: '0 6px', cursor: 'pointer', display: 'inline-block' }}>
+              Load…
+              <input type="file" accept=".csv,.txt,.dat" aria-label={`Load file for ${row.name}`} style={{ display: 'none' }}
+                onChange={async e => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!f) return;
+                  if (f.size > MAX_FILE_BYTES) { setStatus(`"${f.name}" is larger than 1 MB.`); return; }
+                  const content = await f.text();
+                  store().updateDataRow(def.kind, i, { ...row, content, fileName: f.name } as unknown as DataRow);
+                  setStatus(`Loaded "${f.name}" (${content.split(/\r?\n/).filter(l => l.trim()).length} lines) into ${row.name}.`);
+                }} />
+            </label>
+            <span style={{ marginLeft: 6, color: '#444' }}>{lines ? `${fileName || 'data'} — ${lines} lines` : 'empty'}</span>
+          </td>
+        );
+      }
       case 'list': {
         const n = Array.isArray(v) ? v.length : 0;
         return (
@@ -406,7 +517,7 @@ export default function SpreadsheetView() {
       background: 'var(--chrome-bg)',
       borderTop: '2px solid var(--chrome-border)',
     }}>
-      <div role="tablist" style={{ display: 'flex', borderBottom: '1px solid var(--chrome-border)', background: 'var(--chrome-bg)', flexShrink: 0 }}>
+      <div role="tablist" style={{ display: 'flex', borderBottom: '1px solid var(--chrome-border)', background: 'var(--chrome-bg)', flexShrink: 0, overflowX: 'auto', whiteSpace: 'nowrap' }}>
         {tabs.map(t => (
           <div
             key={t}
@@ -414,9 +525,10 @@ export default function SpreadsheetView() {
             aria-selected={tab === t}
             onClick={() => setTab(t)}
             style={{
-              padding: '2px 10px',
+              padding: '2px 8px',
               fontSize: 11,
               cursor: 'pointer',
+              flexShrink: 0,
               borderRight: '1px solid var(--chrome-border)',
               background: tab === t ? 'white' : 'var(--chrome-bg)',
               borderBottom: tab === t ? '1px solid white' : 'none',

@@ -5,10 +5,7 @@ import type {
   ArenaModel, ArenaNode, ArenaEdge, ModuleType, ModuleConfig,
   DataModules, RunSetup, ModelMetadata,
 } from '../modules/types';
-import {
-  defaultModel, defaultCreate, defaultDispose, defaultProcess,
-  defaultDecide, defaultBatch, defaultSeparate, defaultAssign, defaultRecord,
-} from '../modules/defaults';
+import { defaultModel, defaultConfigFor } from '../modules/defaults';
 import { nextNumberedName, uniqueCopyName } from '../modules/naming';
 import { connectionProblem, exitsOf, firstFreeExit, nodeSize } from '../modules/exits';
 import type { ProcessConfig, CreateConfig, BatchConfig, ResourceData, QueueData } from '../modules/types';
@@ -112,16 +109,10 @@ interface ModelState {
 }
 
 function makeDefaultConfig(type: ModuleType, name: string): ModuleConfig {
-  switch (type) {
-    case 'Create': return { ...defaultCreate(), name };
-    case 'Dispose': return { ...defaultDispose(), name };
-    case 'Process': return { ...defaultProcess(), name };
-    case 'Decide': return { ...defaultDecide(), name };
-    case 'Batch': return { ...defaultBatch(), name };
-    case 'Separate': return { ...defaultSeparate(), name };
-    case 'Assign': return { ...defaultAssign(), name };
-    case 'Record': return { ...defaultRecord(), name };
-  }
+  const cfg = { ...defaultConfigFor(type), name } as ModuleConfig;
+  // A new Station defines a station of the same name.
+  if (type === 'Station') (cfg as { stationName: string }).stationName = name;
+  return cfg;
 }
 
 function plural(n: number, word: string): string {
@@ -192,6 +183,15 @@ function renameReferences(d: Draft<ArenaModel>, kind: DataKind, oldName: string,
   if (kind === 'schedules') {
     for (const r of d.dataModules.resources) if (r.scheduleName === oldName) r.scheduleName = newName;
   }
+  const field = { transporters: 'transporterName', conveyors: 'conveyorName', files: 'fileName' } as Record<string, string>;
+  if (field[kind]) {
+    for (const n of d.nodes) {
+      const c = n.config as unknown as Record<string, unknown>;
+      if (c[field[kind]] === oldName) c[field[kind]] = newName;
+    }
+  }
+  if (kind === 'distances') for (const t of d.dataModules.transporters) if (t.distanceSet === oldName) t.distanceSet = newName;
+  if (kind === 'segments') for (const c of d.dataModules.conveyors) if (c.segmentSet === oldName) c.segmentSet = newName;
   const setType = { resources: 'Resource', queues: 'Queue', entities: 'Entity' } as Record<string, string>;
   if (setType[kind]) {
     for (const st of d.dataModules.sets) {

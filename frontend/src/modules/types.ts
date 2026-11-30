@@ -172,6 +172,35 @@ export type DisposeConfig = {
   recordEntityStatistics: boolean;
 };
 
+// ---- Advanced Transfer / Advanced Process module configs ----
+
+export type DestinationType = 'Station' | 'By Sequence' | 'Attribute' | 'Expression';
+
+/** Where Route / Transport / Convey send the entity. */
+export interface Destination {
+  destinationType: DestinationType;
+  stationName?: string;
+  attributeName?: string;
+  expression?: string;
+}
+
+export interface StationConfig { name: string; stationName: string }
+export interface RouteConfig extends Destination { name: string; routeTime: Distribution }
+export type TransporterSelectionRule = 'Cyclical' | 'Random' | 'Preferred Order' | 'Smallest Distance' | 'Largest Distance';
+export interface RequestConfig { name: string; transporterName: string; selectionRule: TransporterSelectionRule; priority: string }
+export interface TransportConfig extends Destination { name: string; transporterName: string }
+export interface FreeConfig { name: string; transporterName: string }
+export interface AccessConfig { name: string; conveyorName: string; numberOfCells: number | string }
+export interface ConveyConfig extends Destination { name: string; conveyorName: string }
+export interface ConveyorActionConfig { name: string; conveyorName: string }   // Exit, Start, Stop
+export interface ReadWriteConfig {
+  name: string;
+  type: 'Read from File';
+  fileName: string;
+  /** Attributes / variables that receive the values of one record, in order. */
+  assignments: { target: string }[];
+}
+
 // ---- Data Module Configs ----
 
 export interface EntityData {
@@ -244,15 +273,10 @@ export interface SetData {
 
 // ---- Model-level types ----
 
-export type ModuleType =
-  | 'Create'
-  | 'Dispose'
-  | 'Process'
-  | 'Decide'
-  | 'Batch'
-  | 'Separate'
-  | 'Assign'
-  | 'Record';
+export type BasicModuleType = 'Create' | 'Dispose' | 'Process' | 'Decide' | 'Batch' | 'Separate' | 'Assign' | 'Record';
+export type TransferModuleType =
+  | 'Station' | 'Route' | 'Request' | 'Transport' | 'Free' | 'Access' | 'Convey' | 'Exit' | 'Start' | 'Stop';
+export type ModuleType = BasicModuleType | TransferModuleType | 'ReadWrite';
 
 export type ModuleConfig =
   | CreateConfig
@@ -262,7 +286,16 @@ export type ModuleConfig =
   | BatchConfig
   | SeparateConfig
   | AssignConfig
-  | RecordConfig;
+  | RecordConfig
+  | StationConfig
+  | RouteConfig
+  | RequestConfig
+  | TransportConfig
+  | FreeConfig
+  | AccessConfig
+  | ConveyConfig
+  | ConveyorActionConfig
+  | ReadWriteConfig;
 
 export interface ArenaNode {
   id: string;
@@ -302,6 +335,26 @@ export interface ModelMetadata {
   description: string;
 }
 
+export interface SequenceData { name: string; steps: { station: string; assignments: string }[] }
+export interface TransporterData {
+  name: string; units: number; velocity: number; timeUnits: TimeUnit; distanceSet: string; initialStation: string;
+}
+export interface DistanceData { name: string; entries: { from: string; to: string; distance: number }[] }
+export interface ConveyorData {
+  name: string; segmentSet: string; velocity: number; timeUnits: TimeUnit; cellSize: number;
+  type: 'Accumulating' | 'Non-Accumulating'; initialStatus: 'Active' | 'Inactive';
+}
+export interface SegmentData { name: string; beginningStation: string; entries: { nextStation: string; length: number }[] }
+export interface FileData {
+  name: string;
+  /** Text of the file, stored in the model (uploaded from the computer). */
+  content: string;
+  fileName?: string;
+  delimiter: 'Comma' | 'Whitespace';
+  skipHeader: boolean;
+  endOfFile: 'Dispose' | 'Rewind' | 'Error' | 'Ignore';
+}
+
 export interface DataModules {
   entities: EntityData[];
   queues: QueueData[];
@@ -309,6 +362,12 @@ export interface DataModules {
   variables: VariableData[];
   schedules: ScheduleData[];
   sets: SetData[];
+  sequences: SequenceData[];
+  transporters: TransporterData[];
+  distances: DistanceData[];
+  conveyors: ConveyorData[];
+  segments: SegmentData[];
+  files: FileData[];
 }
 
 export interface ArenaModel {

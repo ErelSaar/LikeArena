@@ -1,10 +1,9 @@
 # LikeArena — Task Tracking
 
 ## CURRENT CHECKPOINT
-Upgrade plan in docs/UPGRADE_SPEC.md. Phases A (editing + files), B (editor) and C (engine) are COMPLETE.
-Course booklet coverage: docs/BOOKLET_COVERAGE.md.
-NEXT (recommended): F (Advanced Transfer: Station/Route/Sequence, Transporter, Conveyor, ReadWrite),
-then E (Hold/Signal, Failure, Match), then D (animation + Pause/Step/Fast-Forward).
+Upgrade plan in docs/UPGRADE_SPEC.md. Phases A, B, C and F are COMPLETE.
+Course booklet coverage: docs/BOOKLET_COVERAGE.md (all exercises solvable except Hold/Failure workarounds and animation).
+NEXT (recommended): E (Hold/Signal, Failure, Match), then D (animation + Pause/Step/Fast-Forward, hot keys).
 
 Both servers running:
 - Frontend: http://localhost:5173
@@ -43,7 +42,16 @@ Both servers running:
 - [x] Dialog inputs keep typed text (decimals), Process resources accept new names; decorative UI removed
 - [x] Tests: 49 Vitest, 30 Playwright
 
-## Upgrade Phases D, E, F — see docs/UPGRADE_SPEC.md §6 and docs/BOOKLET_COVERAGE.md
+## Upgrade Phase F — Advanced Transfer + ReadWrite (COMPLETE)
+- [x] Engine: Station, Route, Sequence (step assignments), Entity.Station/Sequence/Jobstep, station names as numbers
+- [x] Transporter + Distance, Request (5 selection rules, priority), Transport, Free
+- [x] Conveyor + Segment (line / loop, accumulating / non-accumulating), Access, Convey, Exit, Start, Stop
+- [x] File + ReadWrite (read from uploaded CSV; EOF Dispose/Rewind/Error/Ignore)
+- [x] Check Model for all of the above; report sections Transporter / Conveyor
+- [x] Frontend: schema-driven dialogs + module spreadsheets, palette sections, data spreadsheets, file upload
+- [x] Tests: 144 pytest (incl. hand-computed conveyor timings), 52 Vitest, 32 Playwright
+
+## Upgrade Phases D, E — see docs/UPGRADE_SPEC.md §6 and docs/BOOKLET_COVERAGE.md
 
 ## In Progress — Phase 4/5
 - [ ] Entity animation on canvas during simulation playback

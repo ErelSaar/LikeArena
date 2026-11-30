@@ -14,6 +14,7 @@ import BatchNode from './nodes/BatchNode';
 import SeparateNode from './nodes/SeparateNode';
 import AssignNode from './nodes/AssignNode';
 import RecordNode from './nodes/RecordNode';
+import TransferNode from './nodes/TransferNode';
 
 import { useModelStore } from '../store/modelStore';
 import { useUIStore } from '../store/uiStore';
@@ -32,6 +33,17 @@ const nodeTypes = {
   Separate: SeparateNode,
   Assign: AssignNode,
   Record: RecordNode,
+  Station: TransferNode,
+  Route: TransferNode,
+  Request: TransferNode,
+  Transport: TransferNode,
+  Free: TransferNode,
+  Access: TransferNode,
+  Convey: TransferNode,
+  Exit: TransferNode,
+  Start: TransferNode,
+  Stop: TransferNode,
+  ReadWrite: TransferNode,
 };
 
 const EDGE_MARKER = { type: 'arrowclosed' as const, width: 12, height: 12 };

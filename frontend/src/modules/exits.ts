@@ -23,6 +23,8 @@ export function decideExits(cfg: DecideConfig): ExitDef[] {
 export function exitsOf(node: Pick<ArenaNode, 'type' | 'config'>): ExitDef[] {
   switch (node.type) {
     case 'Dispose': return [];
+    // Route / Transport / Convey send the entity to a Station module, not along a connection.
+    case 'Route': case 'Transport': case 'Convey': return [];
     case 'Decide': return decideExits(node.config as DecideConfig);
     case 'Separate': return [{ id: 'original', label: 'Original' }, { id: 'duplicate', label: 'Duplicate' }];
     default: return [{ id: 'out', label: 'Exit' }];

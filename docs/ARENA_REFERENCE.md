@@ -212,4 +212,18 @@ in sections, OK/Cancel/Help buttons.
 28. Check Model (F4) lists errors and warnings with Find, like Arena's Errors/Warnings window.
 29. Process "SubModel" type is not offered (sub-models are not supported). Run controls Pause/Step/Fast-Forward and
     the Advanced Process / Advanced Transfer palettes are hidden until implemented (phases D, E, F).
+30. Advanced Transfer: stations are defined by Station modules (numbered in module order); station and sequence
+    names can be used in expressions and files as their numbers. Route / Transport / Convey have no exit point —
+    the entity continues at the destination Station module. Destinations: Station, By Sequence, Attribute or
+    Expression (a station number). Sequence step assignments are written "name = value; ...".
+31. Transporters are free-path only (no guided networks), all units start at one initial station, and empty and
+    loaded moves take distance / velocity. Distances are symmetric unless both directions are given. Empty travel
+    and the wait in the Request queue count as wait time; loaded travel as transfer time.
+32. Conveyors are simulated cell by cell (one step = cell size / velocity). A non-accumulating conveyor stops while
+    any entity on it is not conveying; an accumulating one only blocks entities behind a stopped entity. A line
+    conveyor has positions 0..cells (both ends can be stations); a loop is a segment set ending at its start.
+33. ReadWrite supports Read from File only. Files are uploaded into the model (CSV or whitespace separated, up to
+    1 MB); end of file: Dispose (the entity leaves without being counted out), Rewind, Error or Ignore.
+34. Not implemented: Enter / Leave / PickStation (use Station + Delay + Request/Access ... ), Allocate / Move /
+    Halt / Activate, guided transporters, Write to File.
 

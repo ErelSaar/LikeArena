@@ -1,10 +1,6 @@
 import { z } from 'zod';
 import type { ArenaModel, ArenaNode, ArenaEdge, ModuleConfig, ModuleType, DataModules } from '../modules/types';
-import {
-  defaultModel, defaultRunSetup, defaultMetadata,
-  defaultCreate, defaultDispose, defaultProcess, defaultDecide,
-  defaultBatch, defaultSeparate, defaultAssign, defaultRecord,
-} from '../modules/defaults';
+import { defaultModel, defaultRunSetup, defaultMetadata, defaultConfigFor } from '../modules/defaults';
 
 // ---------------------------------------------------------------------------
 // LikeArena model file format
@@ -35,18 +31,10 @@ export interface ParsedModelFile {
   warnings: string[];
 }
 
-const MODULE_TYPES = ['Create', 'Dispose', 'Process', 'Decide', 'Batch', 'Separate', 'Assign', 'Record'] as const;
+const MODULE_TYPES = ['Create', 'Dispose', 'Process', 'Decide', 'Batch', 'Separate', 'Assign', 'Record',
+  'Station', 'Route', 'Request', 'Transport', 'Free', 'Access', 'Convey', 'Exit', 'Start', 'Stop', 'ReadWrite'] as const;
 
-const DEFAULT_CONFIG: Record<ModuleType, () => ModuleConfig> = {
-  Create: defaultCreate,
-  Dispose: defaultDispose,
-  Process: defaultProcess,
-  Decide: defaultDecide,
-  Batch: defaultBatch,
-  Separate: defaultSeparate,
-  Assign: defaultAssign,
-  Record: defaultRecord,
-};
+const DEFAULT_CONFIG = (type: ModuleType): ModuleConfig => defaultConfigFor(type);
 
 const nodeSchema = z.object({
   id: z.string().min(1),
@@ -80,6 +68,12 @@ const modelSchema = z.object({
     variables: z.array(namedRow).optional(),
     schedules: z.array(namedRow).optional(),
     sets: z.array(namedRow).optional(),
+    sequences: z.array(namedRow).optional(),
+    transporters: z.array(namedRow).optional(),
+    distances: z.array(namedRow).optional(),
+    conveyors: z.array(namedRow).optional(),
+    segments: z.array(namedRow).optional(),
+    files: z.array(namedRow).optional(),
   }).optional(),
 });
 
@@ -96,6 +90,12 @@ const DATA_ROW_DEFAULTS: { [K in keyof DataModules]: () => DataModules[K][number
   variables: () => ({ name: '', initialValue: 0 }),
   schedules: () => ({ name: '', type: 'Capacity', timeUnits: 'Hours', durations: [] }),
   sets: () => ({ name: '', type: 'Resource', members: [] }),
+  sequences: () => ({ name: '', steps: [] }),
+  transporters: () => ({ name: '', units: 1, velocity: 1, timeUnits: 'Minutes', distanceSet: '', initialStation: '' }),
+  distances: () => ({ name: '', entries: [] }),
+  conveyors: () => ({ name: '', segmentSet: '', velocity: 1, timeUnits: 'Minutes', cellSize: 1, type: 'Non-Accumulating', initialStatus: 'Active' }),
+  segments: () => ({ name: '', beginningStation: '', entries: [] }),
+  files: () => ({ name: '', content: '', delimiter: 'Comma', skipHeader: false, endOfFile: 'Dispose' }),
 };
 
 function formatZodError(error: z.ZodError): string {
@@ -164,7 +164,7 @@ export function parseModelFile(text: string): ParsedModelFile {
     id: n.id,
     type: n.type,
     position: n.position,
-    config: { ...DEFAULT_CONFIG[n.type](), ...n.config } as ModuleConfig,
+    config: { ...DEFAULT_CONFIG(n.type), ...n.config } as ModuleConfig,
     ...(n.label !== undefined ? { label: n.label } : {}),
   }));
 

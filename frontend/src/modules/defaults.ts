@@ -1,7 +1,7 @@
 import type {
   CreateConfig, DisposeConfig, ProcessConfig, DecideConfig,
   BatchConfig, SeparateConfig, AssignConfig, RecordConfig,
-  ArenaModel, RunSetup, ModelMetadata, DataModules
+  ArenaModel, RunSetup, ModelMetadata, DataModules, ModuleConfig, ModuleType,
 } from './types';
 
 export const defaultCreate = (): CreateConfig => ({
@@ -63,6 +63,31 @@ export const defaultRecord = (): RecordConfig => ({
   counterName: 'Counter 1',
 });
 
+const dest = { destinationType: 'Station' as const, stationName: '' };
+
+/** Default configuration of every module type (name is filled in by the caller). */
+export const defaultConfigFor = (type: ModuleType): ModuleConfig => {
+  switch (type) {
+    case 'Create': return defaultCreate();
+    case 'Dispose': return defaultDispose();
+    case 'Process': return defaultProcess();
+    case 'Decide': return defaultDecide();
+    case 'Batch': return defaultBatch();
+    case 'Separate': return defaultSeparate();
+    case 'Assign': return defaultAssign();
+    case 'Record': return defaultRecord();
+    case 'Station': return { name: 'Station', stationName: '' };
+    case 'Route': return { name: 'Route', routeTime: { type: 'Constant', value: 0, units: 'Minutes' }, ...dest };
+    case 'Request': return { name: 'Request', transporterName: '', selectionRule: 'Cyclical', priority: 'Medium(2)' };
+    case 'Transport': return { name: 'Transport', transporterName: '', ...dest };
+    case 'Free': return { name: 'Free', transporterName: '' };
+    case 'Access': return { name: 'Access', conveyorName: '', numberOfCells: 1 };
+    case 'Convey': return { name: 'Convey', conveyorName: '', ...dest };
+    case 'Exit': case 'Start': case 'Stop': return { name: type, conveyorName: '' };
+    case 'ReadWrite': return { name: 'ReadWrite', type: 'Read from File', fileName: '', assignments: [{ target: '' }] };
+  }
+};
+
 export const defaultRunSetup = (): RunSetup => ({
   replications: 1,
   replicationLength: 480,
@@ -87,6 +112,12 @@ export const defaultDataModules = (): DataModules => ({
   variables: [],
   schedules: [],
   sets: [],
+  sequences: [],
+  transporters: [],
+  distances: [],
+  conveyors: [],
+  segments: [],
+  files: [],
 });
 
 export const defaultModel = (): ArenaModel => ({

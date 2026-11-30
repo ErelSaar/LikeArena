@@ -106,6 +106,49 @@ class RunSpec:
 
 
 @dataclass
+class SequenceStep:
+    station: str                                   # station key
+    assignments: list[tuple[str, str, list[CompiledExpression], CompiledExpression]]
+
+
+@dataclass
+class SequenceSpec:
+    name: str
+    number: int
+    steps: list[SequenceStep]
+
+
+@dataclass
+class TransporterSpec:
+    name: str
+    key: str
+    units: int
+    velocity: float                                # distance units per base time unit
+    distances: dict[tuple[str, str], float]        # (from station key, to station key) -> distance
+    initial: str                                   # station key
+
+
+@dataclass
+class ConveyorSpec:
+    name: str
+    key: str
+    cells: int
+    loop: bool
+    station_cells: dict[str, int]                  # station key -> cell index
+    tick: float                                    # base time to move one cell
+    accumulating: bool
+    active: bool
+
+
+@dataclass
+class FileSpec:
+    name: str
+    key: str
+    records: list[list[str]]
+    end_of_file: str                               # Dispose | Rewind | Error | Ignore
+
+
+@dataclass
 class CompiledModel:
     nodes: dict[str, NodeSpec]
     run: RunSpec
@@ -116,6 +159,13 @@ class CompiledModel:
     variables: dict[str, VariableSpec]
     entity_types: list[str]
     warnings: list[Issue]
+    stations: dict[str, str] = field(default_factory=dict)          # station key -> Station node id
+    station_names: dict[str, str] = field(default_factory=dict)     # station key -> display name
+    station_numbers: dict[str, int] = field(default_factory=dict)   # station key -> number (1-based)
+    sequences: dict[int, SequenceSpec] = field(default_factory=dict)
+    transporters: dict[str, TransporterSpec] = field(default_factory=dict)
+    conveyors: dict[str, ConveyorSpec] = field(default_factory=dict)
+    files: dict[str, FileSpec] = field(default_factory=dict)
 
 
 # --- Helpers --------------------------------------------------------------------
@@ -133,8 +183,11 @@ def decide_exits(cfg: dict[str, Any]) -> list[str]:
     return [f'cond{i}' for i in range(len(cfg.get('outputs') or []))] + ['else']
 
 
+TRANSFER_OUT = ('Route', 'Transport', 'Convey')   # the entity leaves by moving to a station, not by a connection
+
+
 def required_exits(node_type: str, cfg: dict[str, Any]) -> list[str]:
-    if node_type == 'Dispose':
+    if node_type == 'Dispose' or node_type in TRANSFER_OUT:
         return []
     if node_type == 'Decide':
         return decide_exits(cfg)
@@ -193,7 +246,56 @@ def build_symbols(model: dict[str, Any]) -> SymbolTable:
                 sym.counters.add(str(cfg.get('counterName') or name).strip().lower())
         if t == 'Batch' and cfg.get('rule') == 'By Attribute' and cfg.get('attributeName'):
             sym.attributes.add(str(cfg['attributeName']).strip().lower())
+        if t in ('Request', 'Access') and name:
+            sym.queues.add(f'{name}.queue'.lower())
+        if t == 'ReadWrite':
+            for a in cfg.get('assignments') or []:
+                _add_target(sym, a.get('target'))
+    # Station names evaluate to their number (order of Station modules), sequence names to
+    # their row number in the Sequence spreadsheet.
+    station_keys: list[str] = []
+    for n in model.get('nodes') or []:
+        if n.get('type') == 'Station':
+            st = station_name(n.get('config') or {}).lower()
+            if st and st not in station_keys:
+                station_keys.append(st)
+    for i, st in enumerate(station_keys):
+        sym.constants[st] = float(i + 1)
+    for i, seq in enumerate(dm.get('sequences') or []):
+        nm = str(seq.get('name', '')).strip().lower()
+        if nm:
+            sym.constants.setdefault(nm, float(i + 1))
+        for step in seq.get('steps') or []:
+            for tgt, _ in _split_assignments(step.get('assignments')):
+                _add_target(sym, tgt)
     return sym
+
+
+def station_name(cfg: dict[str, Any]) -> str:
+    return str(cfg.get('stationName') or cfg.get('name') or '').strip()
+
+
+def _add_target(sym: SymbolTable, target: Any) -> None:
+    t = str(target or '').strip()
+    if not t:
+        return
+    base = re.sub(r'\s*\(.*\)$', '', t).strip().lower()
+    if base not in sym.variables and base not in ('entity.station', 'entity.sequence', 'entity.jobstep'):
+        sym.attributes.add(base)
+
+
+def _split_assignments(text: Any) -> list[tuple[str, str]]:
+    """'ProcTime = NORM(5, 1); Color = 2' -> [('ProcTime', 'NORM(5, 1)'), ('Color', '2')]."""
+    out = []
+    for part in str(text or '').split(';'):
+        if not part.strip():
+            continue
+        if '=' not in part:
+            out.append((part.strip(), ''))
+            continue
+        target, value = part.split('=', 1)
+        out.append((target.strip(), value.strip()))
+    return out
 
 
 # --- Compilation ------------------------------------------------------------------
@@ -389,6 +491,189 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
         spec = QueueSpec(qname, qname.lower(), disc, attr)
         queues[spec.key] = spec
         return spec
+
+    # ---- Stations (defined by Station modules) ----
+    stations: dict[str, str] = {}
+    station_names: dict[str, str] = {}
+    station_numbers: dict[str, int] = {}
+    for n in nodes_raw:
+        if n.get('type') != 'Station':
+            continue
+        st = station_name(n.get('config') or {})
+        if not st:
+            continue
+        if st.lower() in stations:
+            err(f"Station '{st}' is defined by more than one Station module.", str(n.get('id')))
+            continue
+        stations[st.lower()] = str(n.get('id'))
+        station_names[st.lower()] = st
+        station_numbers[st.lower()] = len(station_numbers) + 1
+    number_to_station = {v: k for k, v in station_numbers.items()}
+
+    def to_base_velocity(v: Any, unit: Any, what: str) -> float:
+        vel = _f(v, what)
+        if vel <= 0:
+            raise ExpressionError(f'{what} must be > 0')
+        # velocity per `unit` -> per base unit
+        return vel / time_unit_factor(unit or base_unit, base_unit, hpd)
+
+    # ---- Sequences ----
+    sequences: dict[int, SequenceSpec] = {}
+    seq_rows = dm.get('sequences') or []
+    for i, sq in enumerate(seq_rows):
+        name = str(sq.get('name', '')).strip()
+        if not name:
+            continue
+        steps: list[SequenceStep] = []
+        for j, step in enumerate(sq.get('steps') or []):
+            st = str(step.get('station') or '').strip()
+            if st.lower() not in stations:
+                err(f"Sequence '{name}' step {j + 1}: station '{st}' has no Station module.")
+                continue
+            assigns = []
+            for tgt, val in _split_assignments(step.get('assignments')):
+                try:
+                    if not val:
+                        raise ExpressionError(f"assignment '{tgt}' has no value (use name = value)")
+                    assigns.append(_compile_target(tgt, variables, symbols) + (compile_expression(val, symbols),))
+                except ExpressionError as e:
+                    err(f"Sequence '{name}' step {j + 1}: {e}")
+            steps.append(SequenceStep(st.lower(), assigns))
+        if not steps:
+            err(f"Sequence '{name}' has no steps.")
+        sequences[i + 1] = SequenceSpec(name, i + 1, steps)
+
+    # ---- Distances / Transporters ----
+    distance_sets: dict[str, dict[tuple[str, str], float]] = {}
+    for d in dm.get('distances') or []:
+        name = str(d.get('name', '')).strip()
+        if not name:
+            continue
+        table: dict[tuple[str, str], float] = {}
+        for j, en in enumerate(d.get('entries') or []):
+            a, b = str(en.get('from') or '').strip().lower(), str(en.get('to') or '').strip().lower()
+            try:
+                dist_v = _f(en.get('distance'), f"Distance '{name}' row {j + 1}")
+                if dist_v < 0 or not a or not b:
+                    raise ExpressionError(f"Distance '{name}' row {j + 1} needs two stations and a distance >= 0")
+            except ExpressionError as e:
+                err(str(e))
+                continue
+            table[(a, b)] = dist_v
+        for (a, b), v in list(table.items()):
+            table.setdefault((b, a), v)   # Arena: distances are symmetric unless given both ways
+        distance_sets[name.lower()] = table
+
+    transporters: dict[str, TransporterSpec] = {}
+    for t in dm.get('transporters') or []:
+        name = str(t.get('name', '')).strip()
+        if not name:
+            continue
+        try:
+            units = int(_f(t.get('units', 1), f"Transporter '{name}' number of units"))
+            if units < 1:
+                raise ExpressionError(f"Transporter '{name}' needs at least 1 unit")
+            vel = to_base_velocity(t.get('velocity', 1), t.get('timeUnits'), f"Transporter '{name}' velocity")
+        except ExpressionError as e:
+            err(str(e))
+            continue
+        dset = str(t.get('distanceSet') or '').strip().lower()
+        if dset not in distance_sets:
+            err(f"Transporter '{name}': distance set '{t.get('distanceSet') or ''}' does not exist.")
+            continue
+        init = str(t.get('initialStation') or '').strip().lower()
+        if not init:
+            init = next(iter(distance_sets[dset]), ('', ''))[0]
+        if init not in stations:
+            err(f"Transporter '{name}': initial station '{t.get('initialStation') or init}' has no Station module.")
+            continue
+        transporters[name.lower()] = TransporterSpec(name, name.lower(), units, vel, distance_sets[dset], init)
+
+    # ---- Segments / Conveyors ----
+    segment_sets: dict[str, tuple[list[tuple[str, float]], bool]] = {}
+    for sg in dm.get('segments') or []:
+        name = str(sg.get('name', '')).strip()
+        if not name:
+            continue
+        begin = str(sg.get('beginningStation') or '').strip().lower()
+        pos = 0.0
+        path = [(begin, 0.0)]
+        ok = bool(begin)
+        for j, en in enumerate(sg.get('entries') or []):
+            try:
+                length = _f(en.get('length'), f"Segment '{name}' row {j + 1} length")
+                if length <= 0:
+                    raise ExpressionError(f"Segment '{name}' row {j + 1}: length must be > 0")
+            except ExpressionError as e:
+                err(str(e))
+                ok = False
+                continue
+            pos += length
+            path.append((str(en.get('nextStation') or '').strip().lower(), pos))
+        if not ok or len(path) < 2:
+            err(f"Segment '{name}' needs a beginning station and at least one next station.")
+            continue
+        loop = path[-1][0] == path[0][0]
+        segment_sets[name.lower()] = (path, loop)
+
+    conveyors: dict[str, ConveyorSpec] = {}
+    for cv in dm.get('conveyors') or []:
+        name = str(cv.get('name', '')).strip()
+        if not name:
+            continue
+        seg = segment_sets.get(str(cv.get('segmentSet') or '').strip().lower())
+        if not seg:
+            err(f"Conveyor '{name}': segment set '{cv.get('segmentSet') or ''}' does not exist.")
+            continue
+        try:
+            vel = to_base_velocity(cv.get('velocity', 1), cv.get('timeUnits'), f"Conveyor '{name}' velocity")
+            cell = _f(cv.get('cellSize', 1), f"Conveyor '{name}' cell size")
+            if cell <= 0:
+                raise ExpressionError(f"Conveyor '{name}': cell size must be > 0")
+        except ExpressionError as e:
+            err(str(e))
+            continue
+        path, loop = seg
+        total = path[-1][1]
+        cells = max(1, int(round(total / cell)))
+        station_cells: dict[str, int] = {}
+        for st, p in path:
+            c_idx = int(round(p / cell))
+            if loop:
+                c_idx %= cells
+            else:
+                c_idx = min(c_idx, cells)   # a line has positions 0..cells (both ends are stations)
+            station_cells.setdefault(st, c_idx)
+        for st in station_cells:
+            if st not in stations:
+                warn(f"Conveyor '{name}': station '{st}' has no Station module; entities cannot be conveyed to it.")
+        conveyors[name.lower()] = ConveyorSpec(
+            name, name.lower(), cells, loop, station_cells, cell / vel,
+            (cv.get('type') or 'Non-Accumulating') == 'Accumulating',
+            (cv.get('initialStatus') or 'Active') == 'Active')
+
+    # ---- Files ----
+    files: dict[str, FileSpec] = {}
+    for fl in dm.get('files') or []:
+        name = str(fl.get('name', '')).strip()
+        if not name:
+            continue
+        text = str(fl.get('content') or '')
+        delim = fl.get('delimiter') or 'Comma'
+        rows = []
+        for line in text.splitlines():
+            if not line.strip():
+                continue
+            parts = [x.strip() for x in (line.split(',') if delim == 'Comma' else line.split())]
+            rows.append(parts)
+        if fl.get('skipHeader') and rows:
+            rows = rows[1:]
+        if not rows:
+            warn(f"File '{name}' has no records.")
+        eof = fl.get('endOfFile') or 'Dispose'
+        if eof not in ('Dispose', 'Rewind', 'Error', 'Ignore'):
+            err(f"File '{name}': unknown end-of-file action '{eof}'.")
+        files[name.lower()] = FileSpec(name, name.lower(), rows, eof)
 
     # ---- Nodes ----
     nodes: dict[str, NodeSpec] = {}
@@ -665,10 +950,107 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
 
         elif spec.type == 'Dispose':
             c['record'] = bool(cfg.get('recordEntityStatistics', True))
-        else:
+        elif spec.type == 'Station':
+            c['station'] = station_name(cfg).lower()
+        elif spec.type in ('Route', 'Transport', 'Convey'):
+            c['dest'] = compile_destination(cfg, spec, stations, symbols, err)
+            if spec.type == 'Route':
+                d = dist(cfg.get('routeTime') or {'type': 'Constant', 'value': 0}, spec, 'Route Time')
+                c['time'] = d
+                c['time_factor'] = to_base_units(d.units if d else None)
+        if spec.type in ('Request', 'Transport', 'Free'):
+            tname = str(cfg.get('transporterName') or '').strip()
+            if tname.lower() not in transporters:
+                err(f"'{spec.name}': transporter '{tname}' does not exist.", nid)
+            c['transporter'] = tname.lower()
+            if spec.type == 'Request':
+                rule = cfg.get('selectionRule') or 'Cyclical'
+                if rule not in ('Cyclical', 'Random', 'Preferred Order', 'Smallest Distance', 'Largest Distance'):
+                    err(f"'{spec.name}': unknown selection rule '{rule}'.", nid)
+                c['rule'] = rule
+                prio_raw = str(cfg.get('priority') or 'Medium(2)').strip()
+                c['priority'] = PRIORITY_NAMES.get(prio_raw.lower(), 2.0)
+                c['queue'] = make_queue(f'{spec.name}.Queue')
+        if spec.type in ('Access', 'Convey', 'Exit', 'Start', 'Stop'):
+            cname = str(cfg.get('conveyorName') or '').strip()
+            if cname.lower() not in conveyors:
+                err(f"'{spec.name}': conveyor '{cname}' does not exist.", nid)
+            c['conveyor'] = cname.lower()
+            if spec.type == 'Access':
+                c['cells'] = ex(cfg.get('numberOfCells', 1), spec, '# of Cells')
+                c['queue'] = make_queue(f'{spec.name}.Queue')
+        if spec.type == 'ReadWrite':
+            if (cfg.get('type') or 'Read from File') != 'Read from File':
+                err(f"'{spec.name}': only 'Read from File' is supported.", nid)
+            fname = str(cfg.get('fileName') or '').strip()
+            if fname.lower() not in files:
+                err(f"'{spec.name}': file '{fname}' does not exist (add it in the File spreadsheet).", nid)
+            c['file'] = fname.lower()
+            targets = []
+            for i, a in enumerate(cfg.get('assignments') or []):
+                try:
+                    targets.append(_compile_target(str(a.get('target') or ''), variables, symbols))
+                except ExpressionError as e:
+                    err(f"'{spec.name}': assignment {i + 1}: {e}", nid)
+            if not targets:
+                err(f"'{spec.name}': add at least one attribute or variable to read into.", nid)
+            c['targets'] = targets
+        if spec.type not in KNOWN_TYPES:
             err(f"Module type '{spec.type}' is not supported.", nid)
 
+    # Every station that entities can be sent to needs its Station module.
     if errors:
         return None, errors, warnings
     return CompiledModel(nodes, run, symbols, resources, queues, schedules, variables,
-                         entity_types, warnings), errors, warnings
+                         entity_types, warnings, stations, station_names, station_numbers, sequences,
+                         transporters, conveyors, files), errors, warnings
+
+
+KNOWN_TYPES = {'Create', 'Dispose', 'Process', 'Decide', 'Batch', 'Separate', 'Assign', 'Record', 'Station', 'Route',
+               'Request', 'Transport', 'Free', 'Access', 'Convey', 'Exit', 'Start', 'Stop', 'ReadWrite'}
+
+
+def _compile_target(text: str, variables: dict[str, VariableSpec], symbols: SymbolTable) -> tuple[str, str, list[CompiledExpression]]:
+    """Target of an assignment: attribute, Entity.* system attribute, or variable (with indices)."""
+    t = text.strip()
+    if not t:
+        raise ExpressionError('the target name is empty')
+    key = t.lower()
+    m = re.fullmatch(r'(.+?)\s*\((.*)\)', t)
+    indices: list[CompiledExpression] = []
+    if m and m.group(1).strip().lower() in variables:
+        key = m.group(1).strip().lower()
+        indices = [compile_expression(part, symbols) for part in m.group(2).split(',')]
+    if key in ('entity.station', 'entity.sequence', 'entity.jobstep'):
+        return ('system', key, [])
+    if key in variables:
+        vs = variables[key]
+        needed = (1 if vs.cols == 0 else 2) if vs.rows else 0
+        if len(indices) != needed:
+            raise ExpressionError(f"variable '{vs.name}' needs {needed} index(es)")
+        return ('variable', key, indices)
+    return ('attribute', key, [])
+
+
+def compile_destination(cfg: dict[str, Any], spec: NodeSpec, stations: dict[str, str], symbols: SymbolTable, err: Any) -> tuple[str, Any]:
+    dtype = cfg.get('destinationType') or 'Station'
+    if dtype == 'Station':
+        st = str(cfg.get('stationName') or '').strip()
+        if st.lower() not in stations:
+            err(f"'{spec.name}': destination station '{st}' has no Station module.", spec.id)
+        return ('station', st.lower())
+    if dtype == 'By Sequence':
+        return ('sequence', None)
+    if dtype == 'Attribute':
+        attr = str(cfg.get('attributeName') or '').strip().lower()
+        if not attr:
+            err(f"'{spec.name}': destination attribute name is empty.", spec.id)
+        return ('attribute', attr)
+    if dtype == 'Expression':
+        try:
+            return ('expression', compile_expression(cfg.get('expression') or '', symbols))
+        except ExpressionError as e:
+            err(f"'{spec.name}': destination expression: {e}", spec.id)
+            return ('expression', None)
+    err(f"'{spec.name}': unknown destination type '{dtype}'.", spec.id)
+    return ('station', '')

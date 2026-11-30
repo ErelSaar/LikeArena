@@ -61,8 +61,28 @@ function ModuleIcon({ type }: { type: ModuleType }) {
           <polygon points="0,0 16,0 20,10 16,20 0,20" fill="#c8d8f0" stroke="#1a3a6e" strokeWidth={1.2} />
         </svg>
       );
-    default:
-      return <svg width={size} height={size}><rect x={0} y={0} width={20} height={20} fill="#ddd" stroke="#888" strokeWidth={1} /></svg>;
+    case 'Station':
+      return (
+        <svg width={size} height={size}>
+          <polygon points="0,0 20,0 20,15 10,20 0,15" fill="#d7ecd2" stroke="#2f6b2a" strokeWidth={1.2} />
+        </svg>
+      );
+    case 'ReadWrite':
+      return (
+        <svg width={size} height={size}>
+          <rect x={1} y={1} width={18} height={18} rx={2} fill="#f3e1c4" stroke="#8a5a12" strokeWidth={1.2} />
+          <text x={10} y={14} textAnchor="middle" fontSize={8} fill="#8a5a12" fontFamily="Arial">R/W</text>
+        </svg>
+      );
+    default: {
+      const rounded = type === 'Route' || type === 'Transport' || type === 'Convey';
+      return (
+        <svg width={size} height={size}>
+          <rect x={1} y={1} width={18} height={18} rx={rounded ? 6 : 2} fill="#d7ecd2" stroke="#2f6b2a" strokeWidth={1.2} />
+          <text x={10} y={14} textAnchor="middle" fontSize={9} fill="#2f6b2a" fontFamily="Arial">{type[0]}</text>
+        </svg>
+      );
+    }
   }
 }
 
@@ -78,6 +98,13 @@ const FLOWCHART_MODULES: ModuleItem[] = [
 ];
 
 const DATA_MODULES: DataTab[] = ['Entity', 'Queue', 'Resource', 'Variable', 'Schedule', 'Set'];
+
+const TRANSFER_MODULES: ModuleItem[] = (
+  ['Station', 'Route', 'Request', 'Transport', 'Free', 'Access', 'Convey', 'Exit', 'Start', 'Stop'] as ModuleType[]
+).map(type => ({ type, label: type, shape: <ModuleIcon type={type} /> }));
+const TRANSFER_DATA: DataTab[] = ['Sequence', 'Transporter', 'Distance', 'Conveyor', 'Segment'];
+const PROCESS_MODULES: ModuleItem[] = [{ type: 'ReadWrite', label: 'ReadWrite', shape: <ModuleIcon type="ReadWrite" /> }];
+const PROCESS_DATA: DataTab[] = ['File'];
 
 function showSheet(tab: Parameters<ReturnType<typeof useUIStore.getState>['setActiveSpreadsheetTab']>[0]) {
   const ui = useUIStore.getState();
@@ -126,6 +153,18 @@ function DraggableModuleItem({ item }: { item: ModuleItem }) {
   );
 }
 
+function DataItem({ name }: { name: DataTab }) {
+  return (
+    <div className="module-palette-item" role="button" onClick={() => showSheet(name)} title={`Show the ${name} spreadsheet`}>
+      <svg width={20} height={20}>
+        <rect x={1} y={1} width={18} height={18} fill="#f0e8c8" stroke="#8a7a3a" strokeWidth={1.2} />
+        <text x={10} y={14} textAnchor="middle" fontSize={8} fill="#8a7a3a" fontFamily="Arial">D</text>
+      </svg>
+      <span style={{ fontSize: 11 }}>{name}</span>
+    </div>
+  );
+}
+
 export default function ProjectBar() {
   return (
     <div style={{
@@ -143,23 +182,20 @@ export default function ProjectBar() {
       </PanelSection>
 
       <PanelSection title="Basic Process Data" defaultOpen={false}>
-        {DATA_MODULES.map(name => (
-          <div
-            key={name}
-            className="module-palette-item"
-            role="button"
-            onClick={() => showSheet(name)}
-            title={`Show the ${name} spreadsheet`}
-          >
-            <svg width={20} height={20}>
-              <rect x={1} y={1} width={18} height={18} fill="#f0e8c8" stroke="#8a7a3a" strokeWidth={1.2} />
-              <text x={10} y={14} textAnchor="middle" fontSize={8} fill="#8a7a3a" fontFamily="Arial">D</text>
-            </svg>
-            <span style={{ fontSize: 11 }}>{name}</span>
-          </div>
-        ))}
+        {DATA_MODULES.map(name => <DataItem key={name} name={name} />)}
       </PanelSection>
 
+      <PanelSection title="Advanced Transfer" defaultOpen={false}>
+        {TRANSFER_MODULES.map(item => <DraggableModuleItem key={item.type} item={item} />)}
+        <div style={{ borderTop: '1px solid var(--chrome-border)', margin: '2px 6px' }} />
+        {TRANSFER_DATA.map(name => <DataItem key={name} name={name} />)}
+      </PanelSection>
+
+      <PanelSection title="Advanced Process" defaultOpen={false}>
+        {PROCESS_MODULES.map(item => <DraggableModuleItem key={item.type} item={item} />)}
+        <div style={{ borderTop: '1px solid var(--chrome-border)', margin: '2px 6px' }} />
+        {PROCESS_DATA.map(name => <DataItem key={name} name={name} />)}
+      </PanelSection>
     </div>
   );
 }
