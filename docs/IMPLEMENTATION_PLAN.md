@@ -69,6 +69,5 @@ Input Analyzer, Output Analyzer, experiment comparison.
 - Visual fidelity review
 
 ## Phase 9 — Deployment
-- Vercel frontend config
-- Render backend config
+- Vercel Services config for the whole repo (vercel.json): frontend (Vite) + backend (FastAPI)
 - Environment variable documentation

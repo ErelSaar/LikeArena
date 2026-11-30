@@ -31,6 +31,6 @@ Both servers running:
 
 ## Phase 7-9 Queue
 - [ ] Input/Output Analyzer
-- [ ] Vercel + Render deployment configs
+- [x] Vercel deployment config (vercel.json, Vercel Services: frontend + backend, whole repo)
 - [ ] Playwright end-to-end tests
 - [ ] Visual fidelity checklist review

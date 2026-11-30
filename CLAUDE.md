@@ -9,7 +9,7 @@ GitHub: https://github.com/ErelSaar/LikeArena.git
 - Backend: Python + FastAPI + SimPy + NumPy + SciPy
 - Tests: Vitest + React Testing Library + Pytest + Playwright
 - Model format: JSON
-- Deployment: Vercel (frontend) + Render (backend)
+- Deployment: Vercel — the whole repo (GitHub main) deploys via Vercel Services (vercel.json): frontend/ (Vite) + backend/ (FastAPI), /api/* → backend
 
 ## Directory Layout
 ```
