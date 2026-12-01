@@ -67,6 +67,13 @@ function ModuleIcon({ type }: { type: ModuleType }) {
           <polygon points="0,0 20,0 20,15 10,20 0,15" fill="#d7ecd2" stroke="#2f6b2a" strokeWidth={1.2} />
         </svg>
       );
+    case 'Hold': case 'Signal': case 'Seize': case 'Delay': case 'Release': case 'Match':
+      return (
+        <svg width={size} height={size}>
+          <rect x={1} y={1} width={18} height={18} rx={2} fill="#f3e1c4" stroke="#8a5a12" strokeWidth={1.2} />
+          <text x={10} y={14} textAnchor="middle" fontSize={9} fill="#8a5a12" fontFamily="Arial">{type.slice(0, 2)}</text>
+        </svg>
+      );
     case 'ReadWrite':
       return (
         <svg width={size} height={size}>
@@ -103,8 +110,10 @@ const TRANSFER_MODULES: ModuleItem[] = (
   ['Station', 'Route', 'Request', 'Transport', 'Free', 'Access', 'Convey', 'Exit', 'Start', 'Stop'] as ModuleType[]
 ).map(type => ({ type, label: type, shape: <ModuleIcon type={type} /> }));
 const TRANSFER_DATA: DataTab[] = ['Sequence', 'Transporter', 'Distance', 'Conveyor', 'Segment'];
-const PROCESS_MODULES: ModuleItem[] = [{ type: 'ReadWrite', label: 'ReadWrite', shape: <ModuleIcon type="ReadWrite" /> }];
-const PROCESS_DATA: DataTab[] = ['File'];
+const PROCESS_MODULES: ModuleItem[] = (
+  ['Hold', 'Signal', 'Seize', 'Delay', 'Release', 'Match', 'ReadWrite'] as ModuleType[]
+).map(type => ({ type, label: type, shape: <ModuleIcon type={type} /> }));
+const PROCESS_DATA: DataTab[] = ['Failure', 'File'];
 
 function showSheet(tab: Parameters<ReturnType<typeof useUIStore.getState>['setActiveSpreadsheetTab']>[0]) {
   const ui = useUIStore.getState();

@@ -201,6 +201,24 @@ export interface ReadWriteConfig {
   assignments: { target: string }[];
 }
 
+export interface HoldConfig {
+  name: string;
+  type: 'Wait for Signal' | 'Scan for Condition';
+  waitForValue: string;
+  limit: string;
+  condition: string;
+}
+export interface SignalConfig { name: string; signalValue: string; limit: string }
+export interface SeizeConfig { name: string; priority: string; resources: ProcessResourceEntry[] }
+export interface ReleaseConfig { name: string; resources: ProcessResourceEntry[] }
+export interface DelayConfig { name: string; delay: Distribution; allocation: ProcessAllocation }
+export interface MatchConfig {
+  name: string;
+  numberToMatch: string;     // '2'..'5'
+  matchType: 'Any Entities' | 'Based on Attribute';
+  attributeName: string;
+}
+
 // ---- Data Module Configs ----
 
 export interface EntityData {
@@ -232,6 +250,8 @@ export interface ResourceData {
   costPerUse: number;
   stateSet?: string;
   failuresAllowed?: boolean;
+  /** Failures attached to this resource (Failure data module) and their rule. */
+  failures?: { failureName: string; rule: 'Ignore' | 'Wait' }[];
 }
 
 export interface VariableData {
@@ -276,7 +296,8 @@ export interface SetData {
 export type BasicModuleType = 'Create' | 'Dispose' | 'Process' | 'Decide' | 'Batch' | 'Separate' | 'Assign' | 'Record';
 export type TransferModuleType =
   | 'Station' | 'Route' | 'Request' | 'Transport' | 'Free' | 'Access' | 'Convey' | 'Exit' | 'Start' | 'Stop';
-export type ModuleType = BasicModuleType | TransferModuleType | 'ReadWrite';
+export type ProcessModuleType = 'Hold' | 'Signal' | 'Seize' | 'Delay' | 'Release' | 'Match' | 'ReadWrite';
+export type ModuleType = BasicModuleType | TransferModuleType | ProcessModuleType;
 
 export type ModuleConfig =
   | CreateConfig
@@ -295,7 +316,13 @@ export type ModuleConfig =
   | AccessConfig
   | ConveyConfig
   | ConveyorActionConfig
-  | ReadWriteConfig;
+  | ReadWriteConfig
+  | HoldConfig
+  | SignalConfig
+  | SeizeConfig
+  | ReleaseConfig
+  | DelayConfig
+  | MatchConfig;
 
 export interface ArenaNode {
   id: string;
@@ -345,6 +372,16 @@ export interface ConveyorData {
   type: 'Accumulating' | 'Non-Accumulating'; initialStatus: 'Active' | 'Inactive';
 }
 export interface SegmentData { name: string; beginningStation: string; entries: { nextStation: string; length: number }[] }
+export interface FailureData {
+  name: string;
+  type: 'Count' | 'Time';
+  count: string;          // uses between failures (Count)
+  upTime: string;         // time between failures (Time), expression e.g. EXPO(60)
+  upTimeUnits: TimeUnit;
+  downTime: string;       // repair time, expression
+  downTimeUnits: TimeUnit;
+}
+
 export interface FileData {
   name: string;
   /** Text of the file, stored in the model (uploaded from the computer). */
@@ -368,6 +405,7 @@ export interface DataModules {
   conveyors: ConveyorData[];
   segments: SegmentData[];
   files: FileData[];
+  failures: FailureData[];
 }
 
 export interface ArenaModel {

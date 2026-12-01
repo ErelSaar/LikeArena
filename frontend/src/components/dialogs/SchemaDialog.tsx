@@ -21,6 +21,9 @@ export default function SchemaDialog({ type, config, model, onSave, onClose }: {
       const v = String(out.numberOfCells ?? '').trim();
       out.numberOfCells = v !== '' && Number.isFinite(Number(v)) ? Number(v) : v;
     }
+    if (type === 'Seize' || type === 'Release') {
+      out.resources = ((out.resources as { resourceName: string }[]) ?? []).filter(r => r.resourceName.trim());
+    }
     if (type === 'ReadWrite') {
       out.assignments = ((out.assignments as { target: string }[]) ?? []).filter(a => a.target.trim());
     }
@@ -39,6 +42,33 @@ export default function SchemaDialog({ type, config, model, onSave, onClose }: {
             <div key={f.key}>
               <div style={{ fontWeight: 'bold', fontSize: 11, margin: '6px 0 2px' }}>{f.label}</div>
               <DistributionEditor dist={value as Distribution} onChange={d => set(f.key, d)} />
+            </div>
+          );
+        }
+        if (f.kind === 'resources') {
+          const rows = (value as { resourceName: string; quantity: number | string }[]) ?? [];
+          const names = refOptions(model, 'resources');
+          return (
+            <div key={f.key} style={{ marginTop: 6 }}>
+              <div style={{ fontWeight: 'bold', fontSize: 11 }}>{f.label}</div>
+              {rows.map((r, i) => (
+                <div key={i} style={{ display: 'flex', gap: 4, alignItems: 'center', marginBottom: 2 }}>
+                  <span style={{ fontSize: 11, minWidth: 20 }}>{i + 1}.</span>
+                  <input className="field-input" list="schema-resource-names" aria-label={`Resource ${i + 1}`} value={r.resourceName}
+                    style={{ width: 150 }}
+                    onChange={e => set(f.key, rows.map((x, j) => (j === i ? { ...x, resourceName: e.target.value } : x)))} />
+                  <input className="field-input" aria-label={`Quantity ${i + 1}`} value={String(r.quantity)} style={{ width: 50 }}
+                    onChange={e => {
+                      const v = e.target.value;
+                      set(f.key, rows.map((x, j) => (j === i ? { ...x, quantity: v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : v } : x)));
+                    }} />
+                  <button className="dialog-btn" style={{ padding: '0 6px', fontSize: 10 }}
+                    onClick={() => set(f.key, rows.filter((_, j) => j !== i))}>✕</button>
+                </div>
+              ))}
+              <button className="dialog-btn" style={{ fontSize: 10 }}
+                onClick={() => set(f.key, [...rows, { resourceName: names[0] ?? 'Resource 1', quantity: 1 }])}>+ Add Resource</button>
+              <datalist id="schema-resource-names">{names.map(n => <option key={n} value={n} />)}</datalist>
             </div>
           );
         }

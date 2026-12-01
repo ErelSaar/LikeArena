@@ -1,6 +1,6 @@
 # LikeArena — אפיון שדרוג: התאמה להתנהגות Arena
 
-> סטטוס: **אושר** · שלבים A, B, C ו-F הושלמו (2026-11-30) · תאריך: 2026-11-30
+> סטטוס: **אושר** · שלבים A, B, C, E ו-F הושלמו (2026-12-01) · תאריך: 2026-11-30
 > מבוסס על סקירת קוד מלאה (frontend + backend) ובדיקה חיה בדפדפן.
 
 ---
@@ -212,7 +212,7 @@
 - ישויות נעות על החיצים.
 - שעון סימולציה וסטטוס משאבים חי.
 
-### שלב E — Advanced Process (נוסף בעקבות חוברת התרגילים, ראה docs/BOOKLET_COVERAGE.md)
+### שלב E — Advanced Process (נוסף בעקבות חוברת התרגילים, ראה docs/BOOKLET_COVERAGE.md) ✅ הושלם (Statistic module ו-Preempt לא נכללו)
 - Hold (Wait for Signal / Scan for Condition) + Signal — שוק מחנה יהודה
 - Failure data module (ספירה וזמן) — רבנות 4, הפסקות מכונה ב-ROUTE
 - Seize / Delay / Release כמודולים נפרדים, Match, Statistic

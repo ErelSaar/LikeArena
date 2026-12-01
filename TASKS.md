@@ -1,9 +1,9 @@
 # LikeArena — Task Tracking
 
 ## CURRENT CHECKPOINT
-Upgrade plan in docs/UPGRADE_SPEC.md. Phases A, B, C and F are COMPLETE.
-Course booklet coverage: docs/BOOKLET_COVERAGE.md (all exercises solvable except Hold/Failure workarounds and animation).
-NEXT (recommended): E (Hold/Signal, Failure, Match), then D (animation + Pause/Step/Fast-Forward, hot keys).
+Upgrade plan in docs/UPGRADE_SPEC.md. Phases A, B, C, E and F are COMPLETE.
+Course booklet coverage: docs/BOOKLET_COVERAGE.md (every exercise solvable; animation still missing).
+NEXT: D (animation + Pause/Step/Fast-Forward, hot keys).
 
 Both servers running:
 - Frontend: http://localhost:5173
@@ -51,7 +51,14 @@ Both servers running:
 - [x] Frontend: schema-driven dialogs + module spreadsheets, palette sections, data spreadsheets, file upload
 - [x] Tests: 144 pytest (incl. hand-computed conveyor timings), 52 Vitest, 32 Playwright
 
-## Upgrade Phases D, E — see docs/UPGRADE_SPEC.md §6 and docs/BOOKLET_COVERAGE.md
+## Upgrade Phase E — Advanced Process (COMPLETE)
+- [x] Hold (Wait for Signal / Scan for Condition) + Signal
+- [x] Seize, Delay, Release modules; Match (2-5 entries, Any / Based on Attribute)
+- [x] Failure data module (Time / Count; rules Ignore / Wait) attached to resources; Fraction Failed statistic
+- [x] Frontend: schemas, multi-entry Match node, Failure spreadsheet, resource failures column
+- [x] Tests: 154 pytest (hand-computed), 56 Vitest; Playwright 33/35 (2 Phase-B tests timed out in setup while the Mac slept — re-run when awake)
+
+## Upgrade Phase D — see docs/UPGRADE_SPEC.md §6 and docs/BOOKLET_COVERAGE.md
 
 ## In Progress — Phase 4/5
 - [ ] Entity animation on canvas during simulation playback

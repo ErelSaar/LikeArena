@@ -55,7 +55,7 @@ const SECTIONS: SectionDef[] = [
   { id: 'resource', title: 'Resource', category: 'resources', groups: [
     { title: 'Usage', stats: [F('InstantaneousUtilization', 'Instantaneous Utilization'), N('NumberBusy', 'Number Busy'),
       N('NumberScheduled', 'Number Scheduled'), F('ScheduledUtilization', 'Scheduled Utilization'),
-      C('TotalNumberSeized', 'Total Number Seized')] },
+      C('TotalNumberSeized', 'Total Number Seized'), F('FractionFailed', 'Fraction of Time Failed')] },
   ] },
   { id: 'transporter', title: 'Transporter', category: 'transporters', groups: [
     { title: 'Usage', stats: [N('NumberBusy', 'Number Busy'), F('Utilization', 'Utilization')] },

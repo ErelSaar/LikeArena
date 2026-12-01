@@ -44,6 +44,12 @@ const nodeTypes = {
   Start: TransferNode,
   Stop: TransferNode,
   ReadWrite: TransferNode,
+  Hold: TransferNode,
+  Signal: TransferNode,
+  Seize: TransferNode,
+  Delay: TransferNode,
+  Release: TransferNode,
+  Match: TransferNode,
 };
 
 const EDGE_MARKER = { type: 'arrowclosed' as const, width: 12, height: 12 };

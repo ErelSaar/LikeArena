@@ -32,7 +32,8 @@ export interface ParsedModelFile {
 }
 
 const MODULE_TYPES = ['Create', 'Dispose', 'Process', 'Decide', 'Batch', 'Separate', 'Assign', 'Record',
-  'Station', 'Route', 'Request', 'Transport', 'Free', 'Access', 'Convey', 'Exit', 'Start', 'Stop', 'ReadWrite'] as const;
+  'Station', 'Route', 'Request', 'Transport', 'Free', 'Access', 'Convey', 'Exit', 'Start', 'Stop', 'ReadWrite',
+  'Hold', 'Signal', 'Seize', 'Delay', 'Release', 'Match'] as const;
 
 const DEFAULT_CONFIG = (type: ModuleType): ModuleConfig => defaultConfigFor(type);
 
@@ -74,6 +75,7 @@ const modelSchema = z.object({
     conveyors: z.array(namedRow).optional(),
     segments: z.array(namedRow).optional(),
     files: z.array(namedRow).optional(),
+    failures: z.array(namedRow).optional(),
   }).optional(),
 });
 
@@ -96,6 +98,7 @@ const DATA_ROW_DEFAULTS: { [K in keyof DataModules]: () => DataModules[K][number
   conveyors: () => ({ name: '', segmentSet: '', velocity: 1, timeUnits: 'Minutes', cellSize: 1, type: 'Non-Accumulating', initialStatus: 'Active' }),
   segments: () => ({ name: '', beginningStation: '', entries: [] }),
   files: () => ({ name: '', content: '', delimiter: 'Comma', skipHeader: false, endOfFile: 'Dispose' }),
+  failures: () => ({ name: '', type: 'Time', count: '', upTime: '', upTimeUnits: 'Hours', downTime: '', downTimeUnits: 'Minutes' }),
 };
 
 function formatZodError(error: z.ZodError): string {

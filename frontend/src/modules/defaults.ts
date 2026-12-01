@@ -85,6 +85,12 @@ export const defaultConfigFor = (type: ModuleType): ModuleConfig => {
     case 'Convey': return { name: 'Convey', conveyorName: '', ...dest };
     case 'Exit': case 'Start': case 'Stop': return { name: type, conveyorName: '' };
     case 'ReadWrite': return { name: 'ReadWrite', type: 'Read from File', fileName: '', assignments: [{ target: '' }] };
+    case 'Hold': return { name: 'Hold', type: 'Wait for Signal', waitForValue: '1', limit: '', condition: '' };
+    case 'Signal': return { name: 'Signal', signalValue: '1', limit: '' };
+    case 'Seize': return { name: 'Seize', priority: 'Medium(2)', resources: [{ resourceName: 'Resource 1', quantity: 1 }] };
+    case 'Release': return { name: 'Release', resources: [{ resourceName: 'Resource 1', quantity: 1 }] };
+    case 'Delay': return { name: 'Delay', delay: { type: 'Constant', value: 1, units: 'Minutes' }, allocation: 'Value Added' };
+    case 'Match': return { name: 'Match', numberToMatch: '2', matchType: 'Any Entities', attributeName: '' };
   }
 };
 
@@ -118,6 +124,7 @@ export const defaultDataModules = (): DataModules => ({
   conveyors: [],
   segments: [],
   files: [],
+  failures: [],
 });
 
 export const defaultModel = (): ArenaModel => ({

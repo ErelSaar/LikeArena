@@ -7,7 +7,7 @@ import type {
 } from '../modules/types';
 import { defaultModel, defaultConfigFor } from '../modules/defaults';
 import { nextNumberedName, uniqueCopyName } from '../modules/naming';
-import { connectionProblem, exitsOf, firstFreeExit, nodeSize } from '../modules/exits';
+import { connectionProblem, entriesOf, exitsOf, firstFreeExit, nodeSize } from '../modules/exits';
 import type { ProcessConfig, CreateConfig, BatchConfig, ResourceData, QueueData } from '../modules/types';
 import type { DataKind } from '../modules/references';
 
@@ -154,6 +154,14 @@ function ensureProcessData(d: Draft<ArenaModel>, cfg: ProcessConfig) {
   }
 }
 
+function ensureModuleData(d: Draft<ArenaModel>, type: ModuleType, config: ModuleConfig) {
+  if (type === 'Process') ensureProcessData(d, config as ProcessConfig);
+  if (type === 'Seize' || type === 'Release') {
+    const c = config as unknown as { name: string; resources: ProcessConfig['resources'] };
+    ensureProcessData(d, { ...(config as unknown as ProcessConfig), resources: c.resources, action: type === 'Seize' ? 'Seize Delay' : 'Delay Release' });
+  }
+}
+
 function ensureEntityType(d: Draft<ArenaModel>, name: string | undefined) {
   const n = name?.trim();
   if (n && !d.dataModules.entities.some(e => e.name.toLowerCase() === n.toLowerCase())) {
@@ -192,6 +200,9 @@ function renameReferences(d: Draft<ArenaModel>, kind: DataKind, oldName: string,
   }
   if (kind === 'distances') for (const t of d.dataModules.transporters) if (t.distanceSet === oldName) t.distanceSet = newName;
   if (kind === 'segments') for (const c of d.dataModules.conveyors) if (c.segmentSet === oldName) c.segmentSet = newName;
+  if (kind === 'failures') {
+    for (const r of d.dataModules.resources) for (const f of r.failures ?? []) if (f.failureName === oldName) f.failureName = newName;
+  }
   const setType = { resources: 'Resource', queues: 'Queue', entities: 'Entity' } as Record<string, string>;
   if (setType[kind]) {
     for (const st of d.dataModules.sets) {
@@ -250,7 +261,7 @@ export const useModelStore = create<ModelState>()((set, get) => {
     get().commit(label, d => {
       d.nodes.push(...newNodes);
       d.edges.push(...newEdges);
-      for (const n of newNodes) if (n.type === 'Process') ensureProcessData(d, n.config as ProcessConfig);
+      for (const n of newNodes) ensureModuleData(d, n.type, n.config);
     });
     set({
       selectedNodeIds: newNodes.map(n => n.id),
@@ -319,9 +330,9 @@ export const useModelStore = create<ModelState>()((set, get) => {
       get().commit(`Add ${name}`, d => {
         d.nodes.push(node as Draft<ArenaNode>);
         if (from && handle) {
-          d.edges.push({ id: uuidv4(), source: from.id, target: node.id, sourceHandle: handle, targetHandle: 'in' });
+          d.edges.push({ id: uuidv4(), source: from.id, target: node.id, sourceHandle: handle, targetHandle: type === 'Match' ? 'in1' : 'in' });
         }
-        if (type === 'Process') ensureProcessData(d, node.config as ProcessConfig);
+        ensureModuleData(d, node.type, node.config);
       });
       set({ selectedNodeIds: [node.id], selectedEdgeIds: [] });
       return node;
@@ -336,10 +347,13 @@ export const useModelStore = create<ModelState>()((set, get) => {
         const node = d.nodes.find(n => n.id === id);
         if (!node) return;
         node.config = config as Draft<ModuleConfig>;
-        // Connections from exit points that no longer exist (e.g. fewer Decide conditions) are removed.
+        // Connections from exit / entry points that no longer exist (e.g. fewer Decide conditions,
+        // a smaller Match) are removed.
         const valid = new Set(exitsOf({ type: node.type, config }).map(e => e.id));
-        d.edges = d.edges.filter(e => e.source !== id || valid.has(e.sourceHandle ?? 'out'));
-        if (node.type === 'Process') ensureProcessData(d, config as ProcessConfig);
+        const entries = new Set(entriesOf({ type: node.type, config }).map(e => e.id));
+        d.edges = d.edges.filter(e => (e.source !== id || valid.has(e.sourceHandle ?? 'out'))
+          && (e.target !== id || node.type !== 'Match' || entries.has(e.targetHandle)));
+        ensureModuleData(d, node.type, config);
         if (node.type === 'Create') ensureEntityType(d, (config as CreateConfig).entityType);
         if (node.type === 'Batch') ensureEntityType(d, (config as BatchConfig).representativeEntityType);
       });

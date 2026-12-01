@@ -3,12 +3,12 @@ import type { ArenaModel, ModuleType, StationConfig } from './types';
 // Field definitions for the Advanced Transfer / Advanced Process modules. One
 // schema drives both the module dialog and the module spreadsheet.
 
-export type RefKind = 'stations' | 'transporters' | 'conveyors' | 'files' | 'sequences';
+export type RefKind = 'stations' | 'transporters' | 'conveyors' | 'files' | 'sequences' | 'resources';
 
 export interface FieldDef {
   key: string;
   label: string;
-  kind: 'text' | 'select' | 'dist' | 'ref' | 'targets';
+  kind: 'text' | 'select' | 'dist' | 'ref' | 'targets' | 'resources';
   options?: string[];
   ref?: RefKind;
   help?: string;
@@ -48,6 +48,33 @@ export const TRANSFER_SCHEMA: Partial<Record<ModuleType, FieldDef[]>> = {
     { key: 'assignments', label: 'Assignments', kind: 'targets',
       help: 'Each record (line) of the file is read into these attributes / variables, in order.' },
   ],
+  Hold: [
+    { key: 'type', label: 'Type', kind: 'select', options: ['Wait for Signal', 'Scan for Condition'] },
+    { key: 'waitForValue', label: 'Wait for Value', kind: 'text', visible: c => c.type !== 'Scan for Condition',
+      help: 'Signal code the entity waits for (expression).' },
+    { key: 'limit', label: 'Limit', kind: 'text', visible: c => c.type !== 'Scan for Condition',
+      help: 'Most entities released per signal (empty = all).' },
+    { key: 'condition', label: 'Condition', kind: 'text', visible: c => c.type === 'Scan for Condition',
+      help: 'Entities wait until this is true, e.g. NQ(Inside.Queue) < 50 or Open == 1.' },
+  ],
+  Signal: [
+    { key: 'signalValue', label: 'Signal Value', kind: 'text' },
+    { key: 'limit', label: 'Limit', kind: 'text', help: 'Most entities released from each Hold (empty = all).' },
+  ],
+  Seize: [
+    { key: 'priority', label: 'Priority', kind: 'select', options: ['High(1)', 'Medium(2)', 'Low(3)'] },
+    { key: 'resources', label: 'Resources', kind: 'resources' },
+  ],
+  Delay: [
+    { key: 'delay', label: 'Delay Time', kind: 'dist' },
+    { key: 'allocation', label: 'Allocation', kind: 'select', options: ['Value Added', 'Non-Value Added', 'Transfer', 'Wait', 'Other'] },
+  ],
+  Release: [{ key: 'resources', label: 'Resources', kind: 'resources' }],
+  Match: [
+    { key: 'numberToMatch', label: 'Number to Match', kind: 'select', options: ['2', '3', '4', '5'] },
+    { key: 'matchType', label: 'Type', kind: 'select', options: ['Any Entities', 'Based on Attribute'] },
+    { key: 'attributeName', label: 'Attribute Name', kind: 'text', visible: c => c.matchType === 'Based on Attribute' },
+  ],
 };
 
 export const TRANSFER_TYPES = ['Station', 'Route', 'Request', 'Transport', 'Free', 'Access', 'Convey', 'Exit', 'Start', 'Stop'] as const;
@@ -62,5 +89,6 @@ export function refOptions(model: ArenaModel, ref: RefKind): string[] {
     case 'conveyors': return model.dataModules.conveyors.map(c => c.name);
     case 'files': return model.dataModules.files.map(f => f.name);
     case 'sequences': return model.dataModules.sequences.map(s => s.name);
+    case 'resources': return model.dataModules.resources.map(r => r.name);
   }
 }

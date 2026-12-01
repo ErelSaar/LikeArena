@@ -226,4 +226,13 @@ in sections, OK/Cancel/Help buttons.
     1 MB); end of file: Dispose (the entity leaves without being counted out), Rewind, Error or Ignore.
 34. Not implemented: Enter / Leave / PickStation (use Station + Delay + Request/Access ... ), Allocate / Move /
     Halt / Activate, guided transporters, Write to File.
+35. Hold: Wait for Signal and Scan for Condition (no Infinite Hold / Remove / Search). Scan conditions are re-checked
+    after every entity step, resource release, schedule change and repair, releasing one waiting entity at a time.
+    Signal Limit applies per Hold; the Hold's own Limit caps how many leave per signal.
+36. Seize / Delay / Release modules behave like the matching Process actions; they have no Process statistics.
+37. Match (2-5 entry points, Any Entities or Based on Attribute): the matched entities leave together, each by the
+    exit with its entry's number.
+38. Failures (Failure data module, attached to a Resource): Time (Up Time / Down Time) or Count (uses = releases).
+    Rules Ignore and Wait; Preempt is not available. A failure takes all units of the resource down. The report adds
+    "Fraction of Time Failed".
 

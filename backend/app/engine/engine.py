@@ -121,6 +121,16 @@ class QueueState:
         self.waiting.record(waited)
         return waited
 
+    def ordered(self, attr_of: Any) -> list[Waiter]:
+        """Waiting entities in ranking order (FIFO, LIFO or by attribute)."""
+        d = self.spec.discipline
+        if d == 'LIFO':
+            return list(reversed(self.items))
+        if d in ('Lowest Attribute Value', 'Highest Attribute Value') and self.spec.attribute:
+            sign = 1.0 if d.startswith('Lowest') else -1.0
+            return sorted(self.items, key=lambda w: (sign * attr_of(w.entity, self.spec.attribute), w.seq))
+        return list(self.items)
+
     def head(self, attr_of: Any) -> Optional[Waiter]:
         if not self.items:
             return None
@@ -136,15 +146,22 @@ class QueueState:
 class ResourceState:
     def __init__(self, spec: ResourceSpec, now: float):
         self.spec = spec
-        self.capacity = spec.capacity
+        self.capacity = spec.capacity          # scheduled (or fixed) capacity
         self.busy = 0.0
+        self.failed = 0                        # active failures (all units down)
+        self.pending = 0                       # failures waiting for the resource to become idle (rule Wait)
+        self.idle_event: Optional[simpy.Event] = None
+        self.count_waits: dict[int, list] = {}   # id(failure) -> [target uses, uses so far, event]
         self.tp_busy = TimePersistent(now, 0)
         self.tp_sched = TimePersistent(now, 0 if math.isinf(self.capacity) else self.capacity)
         self.tp_util = TimePersistent(now, 0)
+        self.tp_failed = TimePersistent(now, 0)
         self.seized = Counter()
         self.queues: list[QueueState] = []
 
     def free(self) -> float:
+        if self.failed or self.pending:
+            return -self.busy
         return self.capacity - self.busy
 
     def _util(self) -> float:
@@ -158,6 +175,8 @@ class ResourceState:
         self.busy += delta
         self.tp_busy.update(now, self.busy)
         self.tp_util.update(now, self._util())
+        if self.busy <= 1e-12 and self.idle_event is not None and not self.idle_event.triggered:
+            self.idle_event.succeed()
 
     def set_capacity(self, now: float, cap: float) -> None:
         self.capacity = cap
@@ -333,6 +352,9 @@ class Replication:
         self.conveyors = {k: ConveyorState(cv, now) for k, cv in cm.conveyors.items()}
         self.file_pos: dict[str, int] = {k: 0 for k in cm.files}
         self.number_to_station = {v: k for k, v in cm.station_numbers.items()}
+        self.scan_holds = [n for n in cm.nodes.values() if n.type == 'Hold' and n.c.get('htype') == 'Scan for Condition']
+        self.signal_holds = [n for n in cm.nodes.values() if n.type == 'Hold' and n.c.get('htype') == 'Wait for Signal']
+        self.scan_pending = False
 
     # ----- EvalContext ---------------------------------------------------------
     def now(self) -> float:
@@ -459,6 +481,7 @@ class Replication:
             r.tp_busy.clear(now)
             r.tp_sched.clear(now)
             r.tp_util.clear(now)
+            r.tp_failed.clear(now)
             r.seized.clear()
         for c in self.counters.values():
             c.clear()
@@ -507,7 +530,12 @@ class Replication:
         if entity.held[res.spec.key] <= 1e-12:
             del entity.held[res.spec.key]
         res.change_busy(self.env.now, -qty)
+        for wait in res.count_waits.values():
+            wait[1] += 1
+            if wait[1] >= wait[0] and not wait[2].triggered:
+                wait[2].succeed()
         self._try_allocate()
+        self._request_scan()
 
     def _schedule_capacity(self, res: ResourceState, sch: ScheduleSpec) -> Generator:
         while True:
@@ -578,11 +606,16 @@ class Replication:
         """Moves one entity from module to module until it is disposed or absorbed."""
         terminate = self.cm.run.terminate
         while node_id is not None and entity is not None:
+            node_id, _, entry = node_id.partition('#')   # 'id#in2': entry point of a Match module
             node = self.cm.nodes[node_id]
-            if node.type in GENERATOR_MODULES:
+            if node.type == 'Match':
+                node_id = yield from self._match(entity, node, entry or 'in1')
+            elif node.type in GENERATOR_MODULES:
                 node_id = yield from GENERATOR_MODULES[node.type](self, entity, node)
             else:
                 entity, node_id = self._instant(entity, node)
+            if self.scan_holds:
+                self._request_scan()
             if terminate is not None and self.stop_time is None and self._eval(terminate, None, None, 'terminating condition') != 0:
                 self.stop_time = self.env.now
 
@@ -625,6 +658,9 @@ class Replication:
             return e, self._next(node, 'out')
         if t == 'ReadWrite':
             return self._read(e, node)
+        if t == 'Signal':
+            self._signal(e, node)
+            return e, self._next(node, 'out')
         if t == 'Decide':
             return e, self._decide(e, node)
         if t == 'Assign':
@@ -645,8 +681,9 @@ class Replication:
     def _process(self, e: Entity, node: NodeSpec) -> Generator:
         c = node.c
         env = self.env
-        ps = self.process_stats[node.id]
-        ps.number_in.add()
+        ps = self.process_stats.get(node.id)   # Seize / Delay / Release modules keep no Process statistics
+        if ps:
+            ps.number_in.add()
         self._log(e, 'enter', node.id)
         waited = 0.0
         needs: list[tuple[ResourceState, float]] = []
@@ -684,13 +721,14 @@ class Replication:
             self._log(e, 'release', node.id)
 
         alloc = c['allocation']
-        ps.va.record(delay if alloc == 'Value Added' else 0.0)
-        ps.nva.record(delay if alloc == 'Non-Value Added' else 0.0)
-        ps.transfer.record(delay if alloc == 'Transfer' else 0.0)
-        ps.other.record(delay if alloc == 'Other' else 0.0)
-        ps.wait.record(waited + (delay if alloc == 'Wait' else 0.0))
-        ps.total.record(waited + delay)
-        ps.number_out.add()
+        if ps:
+            ps.va.record(delay if alloc == 'Value Added' else 0.0)
+            ps.nva.record(delay if alloc == 'Non-Value Added' else 0.0)
+            ps.transfer.record(delay if alloc == 'Transfer' else 0.0)
+            ps.other.record(delay if alloc == 'Other' else 0.0)
+            ps.wait.record(waited + (delay if alloc == 'Wait' else 0.0))
+            ps.total.record(waited + delay)
+            ps.number_out.add()
         return self._next(node, 'out')
 
     # ----- Decide ------------------------------------------------------------------------
@@ -855,6 +893,135 @@ class Replication:
             self._log(d, 'duplicate', node.id, original=f'e{e.serial}')
             self.env.process(self._flow(d, dup_target))
         return e, self._next(node, 'original')
+
+    # ----- Advanced Process: Hold / Signal / Match / failures ---------------------------
+    def _request_scan(self) -> None:
+        """Re-checks Scan for Condition holds after the current instant's events (Arena
+        evaluates scan conditions after every event)."""
+        if self.scan_holds and not self.scan_pending:
+            self.scan_pending = True
+            self.env.process(self._scan())
+
+    def _scan(self) -> Generator:
+        yield self.env.timeout(0)
+        self.scan_pending = False
+        released = False
+        for node in self.scan_holds:
+            q = self.queues[node.c['queue'].key]
+            w = q.head(self._attr_for_rank)
+            if w is not None and self._eval(node.c['cond'], w.entity, node, 'Condition') != 0:
+                w.entity.wait += q.remove(w, self.env.now)
+                w.event.succeed()
+                released = True
+        if released:
+            self._request_scan()   # one entity per hold at a time, then re-check
+
+    def _hold(self, e: Entity, node: NodeSpec) -> Generator:
+        c = node.c
+        q = self.queues[c['queue'].key]
+        if c['htype'] == 'Scan for Condition':
+            if not q.items and self._eval(c['cond'], e, node, 'Condition') != 0:
+                return self._next(node, 'out')
+            group = None
+        else:
+            group = self._eval(c['value'], e, node, 'Wait for Value')
+        self.seq += 1
+        w = Waiter(e, [], self.env.event(), self.env.now, self.seq, 0.0, q, group)
+        q.add(w, self.env.now)
+        self._log(e, 'hold', node.id)
+        if c['htype'] == 'Scan for Condition':
+            self._request_scan()
+        yield w.event
+        return self._next(node, 'out')
+
+    def _signal(self, e: Entity, node: NodeSpec) -> None:
+        c = node.c
+        value = self._eval(c['value'], e, node, 'Signal Value')
+        limit = self._eval(c['limit'], e, node, 'Limit') if c['limit'] is not None else math.inf
+        for hold in self.signal_holds:
+            q = self.queues[hold.c['queue'].key]
+            hold_limit = self._eval(hold.c['limit'], None, hold, 'Limit') if hold.c['limit'] is not None else math.inf
+            n = 0
+            for w in q.ordered(self._attr_for_rank):
+                if n >= min(limit, hold_limit):
+                    break
+                if w.group == value:
+                    w.entity.wait += q.remove(w, self.env.now)
+                    w.event.succeed()
+                    n += 1
+        self._log(e, 'signal', node.id, value=value)
+
+    def _match(self, e: Entity, node: NodeSpec, entry: str) -> Generator:
+        c = node.c
+        try:
+            idx = int(entry[2:]) - 1
+        except ValueError:
+            idx = 0
+        if not 0 <= idx < c['n']:
+            raise SimulationError(f"'{node.name}': entry point {entry} does not exist.", node.id)
+        q = self.queues[c['queues'][idx].key]
+        value = e.attrs.get(c['attr'], 0.0) if c['attr'] else None
+        self.seq += 1
+        w = Waiter(e, [], self.env.event(), self.env.now, self.seq, 0.0, q, value)
+        q.add(w, self.env.now)
+        self._log(e, 'match_wait', node.id)
+        self._try_match(node)
+        yield w.event
+        return self._next(node, f'out{idx + 1}')
+
+    def _try_match(self, node: NodeSpec) -> None:
+        qs = [self.queues[qs.key] for qs in node.c['queues']]
+        while all(q.items for q in qs):
+            if node.c['attr'] is None:
+                group = [q.ordered(self._attr_for_rank)[0] for q in qs]
+            else:
+                group = None
+                for first in qs[0].ordered(self._attr_for_rank):
+                    others = [next((w for w in q.ordered(self._attr_for_rank) if w.group == first.group), None) for q in qs[1:]]
+                    if all(o is not None for o in others):
+                        group = [first] + others
+                        break
+                if group is None:
+                    return
+            for q, w in zip(qs, group):
+                w.entity.wait += q.remove(w, self.env.now)
+                w.event.succeed()
+
+    def _failure(self, res: ResourceState, f: Any, rule: str) -> Generator:
+        env = self.env
+        while True:
+            if f.kind == 'Time':
+                up = self._eval_failure(f.up, f, res, 'time between failures') * f.up_factor
+                yield env.timeout(max(0.0, up))
+            else:
+                target = self._eval_failure(f.count, f, res, 'count')
+                if target < 1:
+                    raise SimulationError(f"Failure '{f.name}': count must be >= 1 (got {target:g}).")
+                ev = env.event()
+                res.count_waits[id(f)] = [int(target), 0, ev]
+                yield ev
+                del res.count_waits[id(f)]
+            if rule == 'Wait':
+                res.pending += 1
+                while res.busy > 1e-12:
+                    res.idle_event = env.event()
+                    yield res.idle_event
+                res.pending -= 1
+            res.failed += 1
+            res.tp_failed.update(env.now, 1)
+            down = self._eval_failure(f.down, f, res, 'down time') * f.down_factor
+            yield env.timeout(max(0.0, down))
+            res.failed -= 1
+            if not res.failed:
+                res.tp_failed.update(env.now, 0)
+            self._try_allocate()
+            self._request_scan()
+
+    def _eval_failure(self, expr: CompiledExpression, f: Any, res: ResourceState, what: str) -> float:
+        try:
+            return expr(self, None)
+        except ExpressionError as e:
+            raise SimulationError(f"Failure '{f.name}' of resource '{res.spec.name}': {what}: {e}") from None
 
     # ----- Advanced Transfer: stations, routes, sequences ------------------------------
     def _set_system(self, e: Entity, key: str, value: float, node: NodeSpec) -> None:
@@ -1216,6 +1383,9 @@ class Replication:
                 env.process(self._schedule_capacity(r, r.spec.schedule))
         for cs in self.conveyors.values():
             env.process(self._conveyor_motor(cs))
+        for r in self.resources.values():
+            for f, rule in r.spec.failures:
+                env.process(self._failure(r, f, rule))
         if cm.run.warmup > 0:
             env.process(self._warmup())
         for node in cm.nodes.values():
@@ -1293,6 +1463,8 @@ class Replication:
                 'ScheduledUtilization': None if infinite else (busy / sched if sched > 0 else 0.0),
                 'TotalNumberSeized': r.seized.value,
             }
+            if r.spec.failures:
+                out['resources'][r.spec.name]['FractionFailed'] = r.tp_failed.mean(t)
         for key, tally in self.tallies.items():
             out['tallies'][self.tally_names.get(key, key)] = {
                 'Average': _tally_mean(tally), 'Minimum': tally.minimum if tally.n else None,
@@ -1329,6 +1501,10 @@ SYSTEM_ATTRIBUTES = {'entity.station', 'entity.sequence', 'entity.jobstep'}
 
 GENERATOR_MODULES = {
     'Process': Replication._process,
+    'Seize': Replication._process,
+    'Delay': Replication._process,
+    'Release': Replication._process,
+    'Hold': Replication._hold,
     'Route': Replication._route,
     'Request': Replication._request,
     'Transport': Replication._transport,

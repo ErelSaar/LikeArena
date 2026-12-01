@@ -60,12 +60,24 @@ class ScheduleSpec:
 
 
 @dataclass
+class FailureSpec:
+    name: str
+    kind: str                                  # 'Count' | 'Time'
+    count: Optional[CompiledExpression]        # uses between failures (Count)
+    up: Optional[CompiledExpression]           # time between failures (Time)
+    up_factor: float
+    down: CompiledExpression                   # repair time
+    down_factor: float
+
+
+@dataclass
 class ResourceSpec:
     name: str
     key: str
     kind: str                     # 'Fixed Capacity' | 'Based on Schedule' | 'Infinite Capacity'
     capacity: float               # math.inf for infinite
     schedule: Optional[ScheduleSpec] = None
+    failures: list[tuple[FailureSpec, str]] = field(default_factory=list)   # (failure, rule Ignore | Wait)
 
 
 @dataclass
@@ -173,7 +185,8 @@ class CompiledModel:
 PRIORITY_NAMES = {'high(1)': 1.0, 'medium(2)': 2.0, 'low(3)': 3.0, 'high': 1.0, 'medium': 2.0, 'low': 3.0}
 
 EXIT_LABEL = {'out': 'exit', 'true': 'True exit', 'false': 'False exit',
-              'original': 'Original exit', 'duplicate': 'Duplicate exit', 'else': 'Else exit'}
+              'original': 'Original exit', 'duplicate': 'Duplicate exit', 'else': 'Else exit',
+              **{f'out{i}': f'exit {i}' for i in range(1, 6)}}
 
 
 def decide_exits(cfg: dict[str, Any]) -> list[str]:
@@ -195,7 +208,16 @@ def required_exits(node_type: str, cfg: dict[str, Any]) -> list[str]:
         if cfg.get('type') == 'Split Existing Batch':
             return ['original']
         return ['original', 'duplicate']
+    if node_type == 'Match':
+        return [f'out{i + 1}' for i in range(match_count(cfg))]
     return ['out']
+
+
+def match_count(cfg: dict[str, Any]) -> int:
+    try:
+        return min(5, max(2, int(cfg.get('numberToMatch') or 2)))
+    except (TypeError, ValueError):
+        return 2
 
 
 def _f(value: Any, what: str) -> float:
@@ -246,8 +268,11 @@ def build_symbols(model: dict[str, Any]) -> SymbolTable:
                 sym.counters.add(str(cfg.get('counterName') or name).strip().lower())
         if t == 'Batch' and cfg.get('rule') == 'By Attribute' and cfg.get('attributeName'):
             sym.attributes.add(str(cfg['attributeName']).strip().lower())
-        if t in ('Request', 'Access') and name:
+        if t in ('Request', 'Access', 'Hold', 'Seize') and name:
             sym.queues.add(f'{name}.queue'.lower())
+        if t == 'Match' and name:
+            for i in range(match_count(cfg)):
+                sym.queues.add(f'{name}.queue{i + 1}'.lower())
         if t == 'ReadWrite':
             for a in cfg.get('assignments') or []:
                 _add_target(sym, a.get('target'))
@@ -414,6 +439,27 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
             continue
         schedules[name.lower()] = ScheduleSpec(name, s.get('type') or 'Capacity', segs)
 
+    # ---- Failures ----
+    failures: dict[str, FailureSpec] = {}
+    for f in dm.get('failures') or []:
+        name = str(f.get('name', '')).strip()
+        if not name:
+            continue
+        kind = f.get('type') or 'Time'
+        try:
+            count = up = None
+            if kind == 'Count':
+                count = compile_expression(f.get('count') if f.get('count') not in (None, '') else '', symbols)
+            elif kind == 'Time':
+                up = compile_expression(f.get('upTime') if f.get('upTime') not in (None, '') else '', symbols)
+            else:
+                raise ExpressionError(f"unknown type '{kind}'")
+            down = compile_expression(f.get('downTime') if f.get('downTime') not in (None, '') else '', symbols)
+            failures[name.lower()] = FailureSpec(name, kind, count, up, to_base_units(f.get('upTimeUnits')),
+                                                 down, to_base_units(f.get('downTimeUnits')))
+        except ExpressionError as e:
+            err(f"Failure '{name}': {e}")
+
     # ---- Resources ----
     resources: dict[str, ResourceSpec] = {}
     for r in dm.get('resources') or []:
@@ -446,6 +492,24 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
                 err(f"Resource '{name}': {e}")
                 cap = 1
             resources[key] = ResourceSpec(name, key, 'Fixed Capacity', cap)
+
+    for r in dm.get('resources') or []:
+        rspec = resources.get(str(r.get('name', '')).strip().lower())
+        if not rspec:
+            continue
+        for fr in r.get('failures') or []:
+            fname = str(fr.get('failureName') or '').strip()
+            rule = fr.get('rule') or 'Ignore'
+            if fname.lower() not in failures:
+                err(f"Resource '{rspec.name}': failure '{fname}' does not exist (add it in the Failure spreadsheet).")
+                continue
+            if rule not in ('Ignore', 'Wait'):
+                err(f"Resource '{rspec.name}': failure rule '{rule}' is not supported (use Ignore or Wait).")
+                continue
+            if rspec.kind == 'Infinite Capacity':
+                err(f"Resource '{rspec.name}': an Infinite Capacity resource cannot fail.")
+                continue
+            rspec.failures.append((failures[fname.lower()], rule))
 
     # ---- Variables ----
     variables: dict[str, VariableSpec] = {}
@@ -698,6 +762,7 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
         err('The model needs at least one Create module.')
 
     # ---- Connections ----
+    raw_cfg = {str(n.get('id')): n.get('config') or {} for n in nodes_raw}
     for e in edges_raw:
         src, tgt = str(e.get('source', '')), str(e.get('target', ''))
         handle = e.get('sourceHandle') or 'out'
@@ -711,7 +776,16 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
         if nodes[tgt].type == 'Create':
             err(f"'{spec.name}' is connected into Create module '{nodes[tgt].name}', which has no entry point.", src)
             continue
-        spec.exits[handle] = tgt
+        entry = e.get('targetHandle') or 'in'
+        if nodes[tgt].type == 'Match':
+            n_in = match_count((raw_cfg.get(tgt) or {}))
+            if entry not in [f'in{i + 1}' for i in range(n_in)]:
+                err(f"'{spec.name}' is connected to Match module '{nodes[tgt].name}' without choosing one of its "
+                    f"{n_in} entry points.", src)
+                continue
+            spec.exits[handle] = f'{tgt}#{entry}'
+        else:
+            spec.exits[handle] = tgt
 
     def ex(text: Any, node: NodeSpec, what: str) -> Optional[CompiledExpression]:
         try:
@@ -995,6 +1069,65 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
             if not targets:
                 err(f"'{spec.name}': add at least one attribute or variable to read into.", nid)
             c['targets'] = targets
+        if spec.type in ('Seize', 'Release'):
+            entries = cfg.get('resources') or []
+            if not entries:
+                err(f"'{spec.name}': add at least one resource.", nid)
+            res_list = []
+            for r in entries:
+                rname = str(r.get('resourceName') or '').strip()
+                rspec = resources.get(rname.lower())
+                if not rspec:
+                    err(f"'{spec.name}': resource '{rname}' does not exist.", nid)
+                    continue
+                q = ex(r.get('quantity', 1), spec, f"quantity of '{rname}'")
+                if q is not None:
+                    res_list.append((rspec, q))
+            c['resources'] = res_list
+            c['seize'] = spec.type == 'Seize'
+            c['release'] = spec.type == 'Release'
+            c['delay_enabled'] = False
+            c['allocation'] = 'Wait'
+            if spec.type == 'Seize':
+                prio_raw = str(cfg.get('priority') or 'Medium(2)').strip()
+                c['priority'] = compile_expression(PRIORITY_NAMES[prio_raw.lower()]) if prio_raw.lower() in PRIORITY_NAMES \
+                    else ex(prio_raw, spec, 'Priority')
+                c['queue'] = make_queue(f'{spec.name}.Queue')
+        if spec.type == 'Delay':
+            d = dist(cfg.get('delay'), spec, 'Delay Time')
+            c['delay'] = d
+            c['delay_factor'] = to_base_units(d.units if d else None)
+            alloc = cfg.get('allocation') or 'Value Added'
+            if alloc not in ('Value Added', 'Non-Value Added', 'Transfer', 'Wait', 'Other'):
+                err(f"'{spec.name}': unknown allocation '{alloc}'.", nid)
+            c['allocation'] = alloc
+            c['seize'] = c['release'] = False
+            c['delay_enabled'] = True
+            c['resources'] = []
+        if spec.type == 'Hold':
+            htype = cfg.get('type') or 'Wait for Signal'
+            c['htype'] = htype
+            c['queue'] = make_queue(f'{spec.name}.Queue')
+            if htype == 'Wait for Signal':
+                c['value'] = ex(cfg.get('waitForValue'), spec, 'Wait for Value')
+                c['limit'] = ex(cfg.get('limit'), spec, 'Limit') if str(cfg.get('limit') or '').strip() else None
+            elif htype == 'Scan for Condition':
+                c['cond'] = ex(cfg.get('condition'), spec, 'Condition')
+            else:
+                err(f"'{spec.name}': Hold type '{htype}' is not supported (use Wait for Signal or Scan for Condition).", nid)
+        if spec.type == 'Signal':
+            c['value'] = ex(cfg.get('signalValue'), spec, 'Signal Value')
+            c['limit'] = ex(cfg.get('limit'), spec, 'Limit') if str(cfg.get('limit') or '').strip() else None
+        if spec.type == 'Match':
+            n = match_count(cfg)
+            c['n'] = n
+            c['queues'] = [make_queue(f'{spec.name}.Queue{i + 1}') for i in range(n)]
+            c['attr'] = None
+            if (cfg.get('matchType') or 'Any Entities') == 'Based on Attribute':
+                attr = str(cfg.get('attributeName') or '').strip().lower()
+                if not attr:
+                    err(f"'{spec.name}': Based on Attribute needs an attribute name.", nid)
+                c['attr'] = attr or None
         if spec.type not in KNOWN_TYPES:
             err(f"Module type '{spec.type}' is not supported.", nid)
 
@@ -1007,7 +1140,8 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
 
 
 KNOWN_TYPES = {'Create', 'Dispose', 'Process', 'Decide', 'Batch', 'Separate', 'Assign', 'Record', 'Station', 'Route',
-               'Request', 'Transport', 'Free', 'Access', 'Convey', 'Exit', 'Start', 'Stop', 'ReadWrite'}
+               'Request', 'Transport', 'Free', 'Access', 'Convey', 'Exit', 'Start', 'Stop', 'ReadWrite',
+               'Hold', 'Signal', 'Seize', 'Delay', 'Release', 'Match'}
 
 
 def _compile_target(text: str, variables: dict[str, VariableSpec], symbols: SymbolTable) -> tuple[str, str, list[CompiledExpression]]:

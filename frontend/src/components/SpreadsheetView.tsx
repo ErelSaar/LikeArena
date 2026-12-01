@@ -17,7 +17,7 @@ import ModuleSheet from './ModuleSheet';
 // ---------------------------------------------------------------------------
 
 const DATA_TABS: DataTab[] = ['Entity', 'Queue', 'Resource', 'Variable', 'Schedule', 'Set',
-  'Sequence', 'Transporter', 'Distance', 'Conveyor', 'Segment', 'File'];
+  'Sequence', 'Transporter', 'Distance', 'Conveyor', 'Segment', 'File', 'Failure'];
 const isDataTab = (t: SpreadsheetTab): t is DataTab => (DATA_TABS as string[]).includes(t);
 
 const TIME_UNITS = ['Seconds', 'Minutes', 'Hours', 'Days'];
@@ -25,7 +25,8 @@ const TIME_UNITS = ['Seconds', 'Minutes', 'Hours', 'Days'];
 interface ListColumn {
   key: string;
   label: string;
-  kind: 'text' | 'number';
+  kind: 'text' | 'number' | 'select';
+  options?: string[];
   min?: number;
   /** Text column that may be left empty. */
   optional?: boolean;
@@ -78,6 +79,14 @@ const SHEETS: Record<DataTab, SheetDef> = {
       { key: 'costPerBusy', label: 'Busy / Hour', width: 80, kind: 'number', min: 0 },
       { key: 'costPerHour', label: 'Idle / Hour', width: 80, kind: 'number', min: 0 },
       { key: 'costPerUse', label: 'Per Use', width: 70, kind: 'number', min: 0 },
+      {
+        key: 'failures', label: 'Failures', width: 90, kind: 'list',
+        listColumns: [
+          { key: 'failureName', label: 'Failure Name', kind: 'text' },
+          { key: 'rule', label: 'Failure Rule', kind: 'select', options: ['Ignore', 'Wait'] },
+        ],
+        newListRow: () => ({ failureName: '', rule: 'Ignore' }),
+      },
     ],
     newRow: name => ({ name, type: 'Fixed Capacity', capacity: 1, costPerBusy: 0, costPerHour: 0, costPerUse: 0 }),
   },
@@ -194,6 +203,19 @@ const SHEETS: Record<DataTab, SheetDef> = {
     ],
     newRow: name => ({ name, beginningStation: '', entries: [] }),
   },
+  Failure: {
+    kind: 'failures',
+    columns: [
+      { key: 'name', label: 'Name', width: 120, kind: 'name' },
+      { key: 'type', label: 'Type', width: 70, kind: 'select', options: ['Time', 'Count'] },
+      { key: 'count', label: 'Count', width: 70, kind: 'text' },
+      { key: 'upTime', label: 'Up Time', width: 100, kind: 'text' },
+      { key: 'upTimeUnits', label: 'Up Time Units', width: 90, kind: 'select', options: TIME_UNITS },
+      { key: 'downTime', label: 'Down Time', width: 100, kind: 'text' },
+      { key: 'downTimeUnits', label: 'Down Time Units', width: 90, kind: 'select', options: TIME_UNITS },
+    ],
+    newRow: name => ({ name, type: 'Time', count: '', upTime: 'EXPO(60)', upTimeUnits: 'Minutes', downTime: 'UNIF(5, 15)', downTimeUnits: 'Minutes' }),
+  },
   File: {
     kind: 'files',
     columns: [
@@ -257,7 +279,7 @@ function ListEditorDialog({ title, columns, rows, newRow, onSave, onClose }: {
     for (let i = 0; i < local.length; i++) {
       const row: Record<string, string | number> = {};
       for (const c of columns) {
-        const t = local[i][c.key].trim();
+        const t = (local[i][c.key] || (c.kind === 'select' ? c.options?.[0] ?? '' : '')).trim();
         if (c.kind === 'number') {
           const n = Number(t);
           if (t === '' || !Number.isFinite(n) || n < (c.min ?? -Infinity)) { setError(`Row ${i + 1}: ${c.label} must be a number${c.min !== undefined ? ` ≥ ${c.min}` : ''}.`); return; }
@@ -289,12 +311,23 @@ function ListEditorDialog({ title, columns, rows, newRow, onSave, onClose }: {
               <td style={{ color: '#888', textAlign: 'center' }}>{i + 1}</td>
               {columns.map(c => (
                 <td key={c.key}>
-                  <input
-                    value={r[c.key]}
-                    aria-label={`${c.label} ${i + 1}`}
-                    onChange={e => setLocal(local.map((x, j) => j === i ? { ...x, [c.key]: e.target.value } : x))}
-                    style={{ width: '100%', border: 'none', fontSize: 11 }}
-                  />
+                  {c.kind === 'select' ? (
+                    <select
+                      value={r[c.key] || c.options?.[0]}
+                      aria-label={`${c.label} ${i + 1}`}
+                      onChange={e => setLocal(local.map((x, j) => j === i ? { ...x, [c.key]: e.target.value } : x))}
+                      style={{ width: '100%', border: 'none', fontSize: 11 }}
+                    >
+                      {(c.options ?? []).map(o => <option key={o} value={o}>{o}</option>)}
+                    </select>
+                  ) : (
+                    <input
+                      value={r[c.key]}
+                      aria-label={`${c.label} ${i + 1}`}
+                      onChange={e => setLocal(local.map((x, j) => j === i ? { ...x, [c.key]: e.target.value } : x))}
+                      style={{ width: '100%', border: 'none', fontSize: 11 }}
+                    />
+                  )}
                 </td>
               ))}
               <td>

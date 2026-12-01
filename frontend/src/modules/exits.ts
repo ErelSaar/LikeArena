@@ -27,8 +27,21 @@ export function exitsOf(node: Pick<ArenaNode, 'type' | 'config'>): ExitDef[] {
     case 'Route': case 'Transport': case 'Convey': return [];
     case 'Decide': return decideExits(node.config as DecideConfig);
     case 'Separate': return [{ id: 'original', label: 'Original' }, { id: 'duplicate', label: 'Duplicate' }];
+    case 'Match': return Array.from({ length: matchCount(node.config) }, (_, i) => ({ id: `out${i + 1}`, label: `${i + 1}` }));
     default: return [{ id: 'out', label: 'Exit' }];
   }
+}
+
+export function matchCount(config: unknown): number {
+  const n = Number((config as { numberToMatch?: unknown }).numberToMatch ?? 2);
+  return Math.min(5, Math.max(2, Number.isFinite(n) ? Math.round(n) : 2));
+}
+
+/** Entry points: Match has one per matched queue; Create has none. */
+export function entriesOf(node: Pick<ArenaNode, 'type' | 'config'>): ExitDef[] {
+  if (node.type === 'Create') return [];
+  if (node.type === 'Match') return Array.from({ length: matchCount(node.config) }, (_, i) => ({ id: `in${i + 1}`, label: `${i + 1}` }));
+  return [{ id: 'in', label: 'Entry' }];
 }
 
 export function hasEntry(type: ModuleType): boolean {
@@ -37,6 +50,7 @@ export function hasEntry(type: ModuleType): boolean {
 
 /** Canvas size of a module, used for Arrange (align / distribute). */
 export function nodeSize(node: Pick<ArenaNode, 'type' | 'config'>): { width: number; height: number } {
+  if (node.type === 'Match') return { width: 100, height: Math.max(60, 16 * matchCount(node.config) + 12) };
   if (node.type === 'Decide') {
     const n = exitsOf(node).length;
     return { width: 110, height: n > 2 ? Math.max(70, 22 * n) : 70 };
@@ -47,13 +61,14 @@ export function nodeSize(node: Pick<ArenaNode, 'type' | 'config'>): { width: num
 /** Why a connection is not allowed, or null when it is. */
 export function connectionProblem(
   model: ArenaModel,
-  c: { source: string; target: string; sourceHandle?: string | null },
+  c: { source: string; target: string; sourceHandle?: string | null; targetHandle?: string | null },
 ): string | null {
   const src = model.nodes.find(n => n.id === c.source);
   const tgt = model.nodes.find(n => n.id === c.target);
   if (!src || !tgt) return 'Unknown module.';
   if (src.id === tgt.id) return 'A module cannot be connected to itself.';
   if (!hasEntry(tgt.type)) return 'A Create module has no entry point.';
+  if (c.targetHandle != null && !entriesOf(tgt).some(e => e.id === c.targetHandle)) return `${tgt.config.name} has no such entry point.`;
   const handle = c.sourceHandle ?? 'out';
   if (!exitsOf(src).some(e => e.id === handle)) return `${src.config.name} has no such exit point.`;
   if (model.edges.some(e => e.source === src.id && (e.sourceHandle ?? 'out') === handle)) {
