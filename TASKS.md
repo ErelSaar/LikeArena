@@ -56,7 +56,7 @@ Both servers running:
 - [x] Seize, Delay, Release modules; Match (2-5 entries, Any / Based on Attribute)
 - [x] Failure data module (Time / Count; rules Ignore / Wait) attached to resources; Fraction Failed statistic
 - [x] Frontend: schemas, multi-entry Match node, Failure spreadsheet, resource failures column
-- [x] Tests: 154 pytest (hand-computed), 56 Vitest; Playwright 33/35 (2 Phase-B tests timed out in setup while the Mac slept — re-run when awake)
+- [x] Tests: 154 pytest (hand-computed), 56 Vitest, 35 Playwright
 
 ## Upgrade Phase D — see docs/UPGRADE_SPEC.md §6 and docs/BOOKLET_COVERAGE.md
 
