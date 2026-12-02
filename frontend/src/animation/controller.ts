@@ -1,6 +1,8 @@
 import { Playback } from './playback';
 import { useAnimStore } from './animStore';
 import { useRunStore, type SimEvent } from '../store/runStore';
+import { useModelStore } from '../store/modelStore';
+import { useUIStore } from '../store/uiStore';
 import type { ArenaModel, StationConfig } from '../modules/types';
 
 // Drives the animation clock: simulated time advances by (real seconds x speed),
@@ -77,15 +79,32 @@ export function pause() {
   if (playback) useRunStore.getState().setStatus('paused');
 }
 
-/** Advances to the next event time and pauses (Arena Step). */
+const ACTION_TEXT: Record<string, string> = {
+  create: 'created', dispose: 'disposed', queue: 'waits in queue', seize: 'seizes', delay: 'starts a delay',
+  release: 'releases', enter: 'enters', assign: 'assigned', decide: 'decides', batch: 'batched', batch_wait: 'waits to batch',
+  split: 'split', duplicate: 'duplicated', record: 'recorded', route: 'routes', transport: 'is transported',
+  convey: 'is conveyed', request: 'requests a transporter', hold: 'held', signal: 'signals', station: 'arrives',
+};
+
+/** Status bar text for a step, e.g. "Step: e3 (Customer) seizes at Process 1 — t = 4.21". */
+export function describeStep(snapshot: ReturnType<Playback['snapshot']>, model: ArenaModel): string {
+  const last = snapshot.lastEvents[snapshot.lastEvents.length - 1];
+  if (!last) return `Step: t = ${+snapshot.time.toFixed(4)}`;
+  const mod = model.nodes.find(n => n.id === last.moduleId)?.config.name ?? '';
+  const type = snapshot.entities.find(e => e.id === last.entityId)?.type;
+  const what = ACTION_TEXT[last.action] ?? last.action.replace(/_/g, ' ');
+  return `Step: entity ${last.entityId.replace(/^e/, '')}${type ? ` (${type})` : ''} ${what}${mod ? ` at ${mod}` : ''} — t = ${+last.time.toFixed(4)}`;
+}
+
+/** Shows the next entity move and pauses (Arena Step); the module and entity are highlighted. */
 export function step() {
   if (!playback) return;
   cancelFrame();
-  const next = playback.nextEventTime();
-  if (next === null) { playback.advanceTo(playback.endTime); finish(); return; }
-  playback.advanceTo(next);
+  if (!playback.stepEvent()) { playback.advanceTo(playback.endTime); finish(); return; }
   publish();
   useRunStore.getState().setStatus('paused');
+  const snap = useAnimStore.getState().snapshot;
+  if (snap) useUIStore.getState().setStatusMessage(describeStep(snap, useModelStore.getState().model));
 }
 
 /** Skips the rest of the animation (Arena Fast-Forward). */

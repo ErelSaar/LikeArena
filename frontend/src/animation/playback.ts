@@ -17,6 +17,8 @@ export interface AnimEntity {
   module: string;
   phase: EntityPhase;
   since: number;
+  /** Picture from the server (Initial Picture of its type, or Assign Picture); '' = not sent. */
+  picture: string;
   /** For 'travel': from module, to module and time interval (interpolate positions). */
   travel?: { from: string; to: string; start: number; end: number };
 }
@@ -38,6 +40,15 @@ export interface AnimSnapshot {
   resources: Record<string, AnimResource>;
   /** Values of Animate expressions: key "objectId:index" -> samples (time, value) up to now. */
   watch: Record<string, { t: number[]; v: number[] }>;
+  /** Entity events applied by the last Step (or advance): highlighted while paused. */
+  lastEvents: StepEvent[];
+}
+
+export interface StepEvent {
+  entityId: string;
+  moduleId: string;
+  action: string;
+  time: number;
 }
 
 export interface PlaybackOptions {
@@ -66,6 +77,8 @@ export class Playback {
   private disposed: Record<string, number> = {};
   private resources: Record<string, AnimResource> = {};
   private watch: Record<string, { t: number[]; v: number[] }> = {};
+  private pictures = new Map<string, string>();
+  private lastEvents: StepEvent[] = [];
 
   constructor(events: SimEvent[], opts: PlaybackOptions, endTime?: number) {
     this.events = events;
@@ -92,6 +105,8 @@ export class Playback {
     this.disposed = {};
     this.resources = {};
     this.watch = {};
+    this.pictures.clear();
+    this.lastEvents = [];
     for (const [name, cap] of Object.entries(this.opts.resources)) {
       this.resources[name] = { busy: 0, capacity: cap, failed: false };
     }
@@ -113,11 +128,42 @@ export class Playback {
   /** Applies all events up to and including time t (t only moves forward). */
   advanceTo(t: number): void {
     if (t < this.time) this.reset();
+    const applied: StepEvent[] = [];
     while (this.index < this.events.length && this.events[this.index].time <= t) {
-      this.apply(this.index);
-      this.index++;
+      this.applyAndNote(applied);
     }
+    if (applied.length) this.lastEvents = applied.slice(-1);
     this.time = Math.min(Math.max(t, this.time), Math.max(this.endTime, t));
+  }
+
+  /**
+   * Arena Step: shows the next entity's move — its events at the next event
+   * time (with the system events at that time) — and stops there. Returns false at the end.
+   */
+  stepEvent(): boolean {
+    if (this.index >= this.events.length) return false;
+    const first = this.events[this.index];
+    const applied: StepEvent[] = [];
+    let entity = '';
+    while (this.index < this.events.length) {
+      const ev = this.events[this.index];
+      if (ev.time !== first.time) break;
+      if (ev.entityId) {
+        if (entity && ev.entityId !== entity) break;
+        entity = ev.entityId;
+      }
+      this.applyAndNote(applied);
+    }
+    this.lastEvents = applied;
+    this.time = Math.max(this.time, first.time);
+    return true;
+  }
+
+  private applyAndNote(applied: StepEvent[]): void {
+    const ev = this.events[this.index];
+    this.apply(this.index);
+    this.index++;
+    if (ev.entityId) applied.push({ entityId: ev.entityId, moduleId: ev.moduleId, action: ev.action, time: ev.time });
   }
 
   private detach(id: string): void {
@@ -132,7 +178,7 @@ export class Playback {
 
   private place(id: string, type: string, module: string, phase: EntityPhase, time: number, travel?: AnimEntity['travel']): void {
     this.detach(id);
-    this.entities.set(id, { id, type, module, phase, since: time, travel });
+    this.entities.set(id, { id, type, module, phase, since: time, travel, picture: this.pictures.get(id) ?? '' });
     const map = phase === 'queue' ? this.queues : SERVICE_PHASES.has(phase) ? this.service : null;
     if (map) {
       if (!map.has(module)) map.set(module, []);
@@ -173,6 +219,7 @@ export class Playback {
       return;
     }
     const id = ev.entityId;
+    if (typeof data.picture === 'string') this.pictures.set(id, data.picture);
     const prev = this.entities.get(id);
     const type = typeof data.type === 'string' ? data.type : prev?.type ?? 'Entity';
     switch (ev.action) {
@@ -183,6 +230,7 @@ export class Playback {
       case 'dispose':
         this.disposed[ev.moduleId] = (this.disposed[ev.moduleId] ?? 0) + 1;
         this.remove(id);
+        this.pictures.delete(id);
         return;
       case 'batch':
         for (const m of (data.members as string[] | undefined) ?? []) this.remove(m);
@@ -231,6 +279,7 @@ export class Playback {
       resources: Object.fromEntries(Object.entries(this.resources).map(([k, v]) => [k, { ...v }])),
       // Series only grow, so sharing the arrays is safe; length is read at render time.
       watch: Object.fromEntries(Object.entries(this.watch).map(([k, s]) => [k, { t: s.t.slice(), v: s.v.slice() }])),
+      lastEvents: [...this.lastEvents],
     };
   }
 }

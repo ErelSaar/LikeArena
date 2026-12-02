@@ -447,7 +447,7 @@ def test_events_carry_what_the_animation_needs():
     events = run_replications(m)['events']
     first = [ev for ev in events if ev['entityId'] == 'e1']
     assert [ev['action'] for ev in first] == ['create', 'enter', 'queue', 'seize', 'delay', 'release', 'dispose']
-    assert first[0]['data'] == {'type': 'Entity 1'}
+    assert first[0]['data'] == {'type': 'Entity 1', 'picture': 'Person'}
     assert first[3]['data'] == {'resources': [['R', 1]]}
     assert first[4]['data'] == {'duration': 3}
     times = [ev['time'] for ev in events]
@@ -483,3 +483,23 @@ def test_watch_expressions_are_checked():
     with pytest.raises(ModelError) as e:
         run_replications(m)
     assert e.value.issues[0].moduleId == 'v'
+
+
+def test_entity_pictures_are_sent_to_the_animation():
+    """Create logs the entity type's Initial Picture; Assign Picture logs the new picture once."""
+    from app.engine.model import compile_model
+    m = model([create('c', 'Arrive', const(1), max_arrivals=2),
+               node('a', 'Assign', name='Paint', assignments=[{'type': 'Picture', 'value': 'picture.red ball'}]),
+               node('a2', 'Assign', name='Again', assignments=[{'type': 'Picture', 'value': 'Red Ball'}]),
+               dispose('d', 'Leave')],
+              chain('c', 'a', 'a2', 'd'), length=10,
+              entities=[{'name': 'Entity 1', 'initialPicture': 'Report'}])
+    res = run_replications(m)
+    ev = [e for e in res['events'] if e['entityId'] == 'e1']
+    pics = [(e['action'], (e.get('data') or {}).get('picture')) for e in ev]
+    assert pics[0] == ('create', 'Report')
+    assert ('assign', 'Red Ball') in pics
+    assert [p for _, p in pics if p] == ['Report', 'Red Ball']    # sent only when it changes
+    m['nodes'][1]['config']['assignments'][0]['value'] = 'Unicorn'
+    _, errors, warnings = compile_model(m)
+    assert not errors and any("picture 'Unicorn'" in w.message for w in warnings)

@@ -3,8 +3,8 @@
 ## CURRENT CHECKPOINT
 Upgrade plan in docs/UPGRADE_SPEC.md: ALL phases (A-G) COMPLETE (2026-12-02).
 Course booklet coverage: docs/BOOKLET_COVERAGE.md — every exercise supported, incl. animation.
-Arena comparison: docs/ARENA_COMPARISON.md. Items 1 (Costing), 2 (Input Analyzer), 3 (Process Analyzer) DONE (2026-12-02).
-NEXT: items 5 + 8 (entity pictures / Assign Picture, Step highlight), then 7 + 9, 11, 4 + 6 (see its order).
+Arena comparison: docs/ARENA_COMPARISON.md. Items 1, 2, 3, 5, 8 DONE (2026-12-02).
+NEXT: items 7 + 9 (Expression Builder / live validation, per-replication report), then 11, 4 + 6 (see its order).
 
 Both servers running:
 - Frontend: http://localhost:5173
@@ -76,6 +76,12 @@ Both servers running:
 - [x] /api/simulate logEvents=false for scenario runs; sequential runs with Stop; stale results detection
 - [x] Responses from report statistics, average ± half width, best / not-different marking, paired-t / Welch comparison, CI chart
 - [x] Scenarios saved in the model file; tests: 174 pytest, 84 Vitest, 48 Playwright
+
+## Arena comparison items 5 + 8 — pictures and Step (COMPLETE)
+- [x] Picture library (20, frontend/src/animation/pictures.tsx = backend PICTURES); Initial Picture set at Create
+- [x] Engine sends the picture with an entity's first event and on change (Assign Picture); playback follows it
+- [x] Step = one entity move; modules and entity highlighted while paused; status bar text
+- [x] Tests: 175 pytest, 88 Vitest, 49 Playwright
 
 ## Upgrade Phase D — Run controls & animation (COMPLETE)
 - [x] Events carry entity type, seized/released resources, capacity changes, failures/repairs

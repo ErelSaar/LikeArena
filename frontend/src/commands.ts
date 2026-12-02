@@ -306,13 +306,12 @@ export async function runSimulation(): Promise<void> {
   if (await computeRun()) { anim.play(); status('Animating replication 1…'); }
 }
 
-/** Run > Step (F10): advances the animation to the next event. */
+/** Run > Step (F10): shows the next entity move; the controller describes it in the status bar. */
 export async function stepSimulation(): Promise<void> {
   const st = useRunStore.getState().status;
   if (st === 'running') return;
   if (!isAnimating() && !(await computeRun())) return;
   anim.step();
-  status(`Step: T = ${anim.currentAnimTime().toFixed(2)}`);
 }
 
 /** Run > Pause (Esc while running). */

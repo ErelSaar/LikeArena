@@ -183,6 +183,7 @@ class CompiledModel:
     conveyors: dict[str, ConveyorSpec] = field(default_factory=dict)
     files: dict[str, FileSpec] = field(default_factory=dict)
     holding_costs: dict[str, float] = field(default_factory=dict)   # entity type (lower case) -> Holding Cost / Hour
+    initial_pictures: dict[str, str] = field(default_factory=dict)  # entity type (lower case) -> Initial Picture
     hours_per_base_unit: float = 1.0
 
     @property
@@ -846,6 +847,10 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
 
     entity_types: list[str] = [str(e.get('name')).strip() for e in dm.get('entities') or [] if e.get('name')]
     holding_costs: dict[str, float] = {}
+    initial_pictures: dict[str, str] = {}
+    for ent in dm.get('entities') or []:
+        if ent.get('name') and ent.get('initialPicture'):
+            initial_pictures[str(ent.get('name')).strip().lower()] = picture_name(ent.get('initialPicture'))
     for ent in dm.get('entities') or []:
         raw = ent.get('costPerHour')
         if not ent.get('name') or raw in (None, ''):
@@ -1054,7 +1059,14 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
                         entity_types.append(etype)
                     items.append(('entity_type', etype, [], None))
                 elif atype == 'Picture':
-                    items.append(('picture', str(a.get('value') or '').strip(), [], None))
+                    pic = picture_name(a.get('value'))
+                    if not pic:
+                        err(f"'{spec.name}': {label}: picture name is empty.", nid)
+                        continue
+                    if pic.lower() not in _PICTURE_BY_LOWER:
+                        warn(f"'{spec.name}': picture '{pic}' is not in the picture library "
+                             f"({', '.join(PICTURES)}); the animation shows a ball.", nid)
+                    items.append(('picture', pic, [], None))
                 else:
                     err(f"'{spec.name}': unknown assignment type '{atype}'.", nid)
             c['items'] = items
@@ -1191,8 +1203,23 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
         return None, errors, warnings
     return CompiledModel(nodes, run, symbols, resources, queues, schedules, variables,
                          entity_types, warnings, watchers, stations, station_names, station_numbers, sequences,
-                         transporters, conveyors, files, holding_costs,
+                         transporters, conveyors, files, holding_costs, initial_pictures,
                          time_unit_factor(run.base_unit, 'Hours', run.hours_per_day)), errors, warnings
+
+
+# Entity pictures of the animation (same list as frontend/src/animation/pictures.tsx).
+PICTURES = ('Person', 'Man', 'Woman', 'Ball', 'Blue Ball', 'Red Ball', 'Green Ball', 'Yellow Ball', 'Box', 'Package',
+            'Report', 'Blue Page', 'Red Page', 'Green Page', 'Yellow Page', 'Envelope', 'Telephone', 'Truck',
+            'Airplane', 'Widget')
+_PICTURE_BY_LOWER = {p.lower(): p for p in PICTURES}
+
+
+def picture_name(raw: Any) -> str:
+    """Canonical picture name: 'picture.report' / 'Report' -> 'Report'; unknown names are kept as typed."""
+    s = str(raw or '').strip()
+    if s.lower().startswith('picture.'):
+        s = s[8:].strip()
+    return _PICTURE_BY_LOWER.get(s.lower(), s)
 
 
 # Animate toolbar objects (shown during the animation) and Draw toolbar shapes: no simulation logic.

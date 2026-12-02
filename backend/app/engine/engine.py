@@ -312,6 +312,7 @@ class Replication:
         self.log_events = log_events
         self.events: list[dict[str, Any]] = []
         self.events_truncated = False
+        self.logged_pictures: dict[int, str] = {}
         self.warnings: set[str] = set()
         self.serial = 0
         self.seq = 0
@@ -436,6 +437,12 @@ class Replication:
             self.events_truncated = True
             return
         ev = {'time': round(self.env.now, 9), 'entityId': f'e{entity.serial}', 'action': action, 'moduleId': module_id}
+        # The animation learns an entity's picture from its first event and whenever it changes (Assign Picture).
+        if entity.picture and self.logged_pictures.get(entity.serial) != entity.picture:
+            self.logged_pictures[entity.serial] = entity.picture
+            data['picture'] = entity.picture
+        if action == 'dispose':
+            self.logged_pictures.pop(entity.serial, None)
         if data:
             ev['data'] = data
         self.events.append(ev)
@@ -463,6 +470,7 @@ class Replication:
     def _new_entity(self, etype: str, count_in: bool = True) -> Entity:
         self.serial += 1
         e = Entity(self.serial, etype, self.env.now)
+        e.picture = self.cm.initial_pictures.get(etype.lower(), '')
         st = self._etype(etype)
         if count_in:
             st.number_in.add()

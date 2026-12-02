@@ -4,6 +4,7 @@ import { useUIStore, type DataTab, type SpreadsheetTab } from '../store/uiStore'
 import type { ArenaModel } from '../modules/types';
 import { findReferences, DATA_KIND_LABEL, type DataKind } from '../modules/references';
 import { nextNumberedName } from '../modules/naming';
+import { PICTURES } from '../animation/pictureNames';
 import DialogBase from './dialogs/DialogBase';
 import { TextCell } from './cells';
 import ModuleSheet from './ModuleSheet';
@@ -55,7 +56,7 @@ const SHEETS: Record<DataTab, SheetDef> = {
     kind: 'entities',
     columns: [
       { key: 'name', label: 'Name', width: 140, kind: 'name' },
-      { key: 'initialPicture', label: 'Initial Picture', width: 110, kind: 'select', options: ['Person', 'Box', 'Report', 'Truck', 'Ball', 'Widget'] },
+      { key: 'initialPicture', label: 'Initial Picture', width: 110, kind: 'select', options: [...PICTURES] },
       { key: 'costPerHour', label: 'Holding Cost / Hour', width: 120, kind: 'number', min: 0 },
     ],
     newRow: name => ({ name, picture: 'Person', initialPicture: 'Person', costPerHour: 0 }),

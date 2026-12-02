@@ -236,11 +236,13 @@ in sections, OK/Cancel/Help buttons.
     Rules Ignore and Wait; Preempt is not available. A failure takes all units of the resource down. The report adds
     "Fraction of Time Failed".
 39. Animation replays replication 1 after the server has computed the run (results do not depend on the animation
-    or its frame rate). Go animates, Step (F10) jumps to the next event, Fast-Forward skips to the end, Pause (Esc),
+    or its frame rate). Go animates, Step (F10) shows the next entity move (see 48), Fast-Forward skips to the end, Pause (Esc),
     End stops the run. The event log is limited to 20,000 events; longer runs animate their beginning only (the
     run-complete message says so). Entities moving by Route / Transport / Convey travel on a straight line between
     the two modules; queues are drawn above modules, entities in service inside, resource states as coloured
-    squares (busy / idle / failed / inactive) and Create / Dispose counters below. Entity pictures are simple shapes.
+    squares (busy / idle / failed / inactive) and Create / Dispose counters below. Entity pictures come from a fixed
+    library of 20 pictures (Person, Man, Woman, balls, Box, Package, Report, pages, Envelope, Telephone, Truck,
+    Airplane, Widget); Arena's picture editor (drawing your own pictures) is not supported.
 40. While a run is animated the model is read-only (Arena: the model is in run mode until End).
 41. Named Views (View > Named Views) store a canvas position with a one-character hot key in the model.
 42. Toolbars: Standard (file, print, clipboard, undo, zoom, grid/snap, Find, Check Model), Run, Draw, Animate and
@@ -275,4 +277,11 @@ in sections, OK/Cancel/Help buttons.
     random numbers. Cells show the average ± 95% half width; a goal (min / max) marks the best scenario and those
     whose paired-t interval of the difference from it contains 0. Two scenarios are compared with a paired-t
     interval (Welch's interval when their numbers of replications differ). Results are not saved.
+48. Step (F10) shows one entity move: the next entity's events at the next event time (e.g. it is created, enters
+    the queue and seizes), together with system events at that time. While paused, the modules of that move are
+    outlined, the entity is ringed and the status bar describes it. Arena steps one SIMAN block at a time; Break
+    points and the Debug bar (Watch, Calendar) are not supported.
+49. Entity pictures: the Initial Picture of the entity type is set at Create (Arena Entity.Picture). Assign Picture
+    accepts a picture name or "Picture.Name"; an unknown name gives a Check Model warning and is shown as a ball.
+    Assigning a new Entity Type does not change the picture (as in Arena).
 

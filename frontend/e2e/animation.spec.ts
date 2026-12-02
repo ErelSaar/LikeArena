@@ -36,20 +36,55 @@ test.beforeEach(async ({ page }) => {
   await openFreshApp(page);
 });
 
-test('Step walks the animation event by event; queues, resources and counters follow', async ({ page }) => {
+test('Step walks the animation one entity move at a time; queues, resources and counters follow', async ({ page }) => {
   const { c, p, d } = await setup(page);
-  await page.keyboard.press('F10');           // run + first event
+  await page.keyboard.press('F10');           // run + first move
   await expect.poll(() => clock(page)).toBe(0);
   await expect(page.getByTestId(`service-${p}`)).toHaveAttribute('data-count', '1');
   await expect(page.getByTestId('resource-Resource 1')).toHaveAttribute('data-state', 'busy');
+  // The move is highlighted: the modules it passed and the entity, and described in the status bar.
+  await expect(page.getByTestId(`step-module-${c}`)).toBeVisible();
+  await expect(page.getByTestId(`step-module-${p}`)).toBeVisible();
+  await expect(page.getByTestId('step-entity')).toHaveCount(1);
+  await expect(page.getByText('Step: entity 1 (Entity 1) starts a delay at Process 1 — t = 0')).toBeVisible();
   await page.keyboard.press('F10');
   await expect.poll(() => clock(page)).toBe(1);
   await expect(page.getByTestId(`queue-${p}`)).toHaveAttribute('data-count', '1');
   await expect(page.getByTestId(`counter-${c}`)).toHaveText('2');
-  await page.keyboard.press('F10');
+  await page.keyboard.press('F10');          // e1 leaves at 30 ...
   await expect.poll(() => clock(page)).toBe(30);
   await expect(page.getByTestId(`counter-${d}`)).toHaveText('1');
+  await expect(page.getByTestId(`step-module-${d}`)).toBeVisible();
+  await expect(page.getByTestId(`queue-${p}`)).toHaveAttribute('data-count', '1');
+  await page.keyboard.press('F10');          // ... then e2 is served at the same time
   await expect(page.getByTestId(`queue-${p}`)).toHaveCount(0);
+  await expect(page.getByTestId(`step-module-${d}`)).toHaveCount(0);
+  // Go hides the step highlight.
+  await page.getByTitle('Animation speed').fill('1');
+  await page.keyboard.press('F5');
+  await expect(page.getByTestId('step-entity')).toHaveCount(0);
+});
+
+test('entities show their picture; Assign Picture changes it during the run', async ({ page }) => {
+  await dropModule(page, 'Create', 80, 120);
+  await dropModule(page, 'Assign', 280, 120);
+  await dropModule(page, 'Dispose', 480, 120);
+  const [c, a] = await Promise.all(['Create 1', 'Assign 1'].map(n => node(page, n).getAttribute('data-id')));
+  const events = [
+    ev(0, 'e1', 'create', c!, { type: 'Entity 1', picture: 'Truck' }), ev(0, 'e1', 'hold', a!),
+    ev(5, 'e1', 'assign', a!, { type: 'Entity 1', picture: 'Red Ball' }), ev(5, 'e1', 'hold', a!),
+  ];
+  await page.route('**/api/simulate', route => route.fulfill({ json: {
+    status: 'complete', events, eventsTruncated: false, warnings: [],
+    results: { replications: 1, baseTimeUnit: 'Minutes', replicationLength: 10, warmup: 0, seed: 1, endTimes: [10],
+      summary: {}, histograms: { tallies: {}, variables: {} }, perReplication: [] },
+  } }));
+  await page.keyboard.press('F10');
+  const pic = page.locator(`[data-testid="queue-${a}"] [data-picture]`);
+  await expect(pic).toHaveAttribute('data-picture', 'Truck');
+  await expect(pic.getByTestId('step-entity')).toHaveCount(1);
+  await page.keyboard.press('F10');
+  await expect(pic).toHaveAttribute('data-picture', 'Red Ball');
 });
 
 test('Go animates in simulated time; Pause stops the clock; editing is locked until End', async ({ page }) => {

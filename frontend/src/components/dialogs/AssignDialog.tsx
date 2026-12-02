@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import DialogBase, { FieldRow, FieldInput, SectionHeader } from './DialogBase';
 import type { AssignConfig, AssignEntry } from '../../modules/types';
+import { PICTURES } from '../../animation/pictureNames';
 
 interface Props {
   config: AssignConfig;
@@ -88,6 +89,8 @@ export default function AssignDialog({ config, onSave, onClose }: Props) {
                 <td style={{ border: '1px solid #ccc', padding: 0 }}>
                   <input
                     style={{ width: '100%', border: 'none', fontSize: 11, padding: '1px 2px' }}
+                    list={a.type === 'Picture' ? 'assign-pictures' : undefined}
+                    aria-label={`New value ${i + 1}`}
                     value={a.value}
                     onChange={e => updateAssignment(i, { ...a, value: e.target.value })}
                     placeholder={a.type === 'Entity Type' ? 'New entity type' : a.type === 'Picture' ? 'Picture name' : 'Expression, e.g. TNOW or x + 1'}
@@ -100,6 +103,7 @@ export default function AssignDialog({ config, onSave, onClose }: Props) {
             ))}
           </tbody>
         </table>
+        <datalist id="assign-pictures">{PICTURES.map(p => <option key={p} value={p} />)}</datalist>
         <button className="dialog-btn" onClick={addAssignment} style={{ marginTop: 4, fontSize: 10 }}>+ Add Assignment</button>
       </div>
     </DialogBase>
