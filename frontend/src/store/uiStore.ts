@@ -8,7 +8,7 @@ export type ModuleTab = ModuleType;
 /** Spreadsheet shows a data module, or all flowchart modules of one type (Arena behaviour). */
 export type SpreadsheetTab = DataTab | ModuleTab;
 
-export type DialogType = ModuleType | 'RunSetup' | 'About' | 'NamedViews' | null;
+export type DialogType = ModuleType | 'RunSetup' | 'About' | 'NamedViews' | 'Find' | null;
 
 export interface MessageBoxRequest {
   title: string;
@@ -55,6 +55,10 @@ interface UIState {
   issues: IssueList | null;
   /** Request to scroll the canvas to a module (Find). */
   focusRequest: { nodeId: string; nonce: number } | null;
+  /** Current canvas zoom (1 = 100%). */
+  zoom: number;
+  /** Colours the Draw toolbar gives new shapes and applies to selected ones. */
+  drawColors: { line: string; fill: string; text: string };
   recentFiles: RecentFileEntry[];
 
   setProjectBarWidth: (w: number) => void;
@@ -74,6 +78,8 @@ interface UIState {
   setAutoConnect: (v: boolean) => void;
   showIssues: (list: IssueList | null) => void;
   focusModule: (nodeId: string) => void;
+  setZoom: (zoom: number) => void;
+  setDrawColor: (kind: 'line' | 'fill' | 'text', color: string) => void;
 }
 
 export const useUIStore = create<UIState>((set, get) => ({
@@ -93,6 +99,8 @@ export const useUIStore = create<UIState>((set, get) => ({
   autoConnect: true,
   issues: null,
   focusRequest: null,
+  zoom: 1,
+  drawColors: { line: '#333333', fill: '#ffffff', text: '#000000' },
 
   setProjectBarWidth: (w) => set({ projectBarWidth: w }),
   setSpreadsheetHeight: (h) => set({ spreadsheetHeight: h }),
@@ -119,4 +127,6 @@ export const useUIStore = create<UIState>((set, get) => ({
   setAutoConnect: (v) => set({ autoConnect: v }),
   showIssues: (list) => set({ issues: list }),
   focusModule: (nodeId) => set({ focusRequest: { nodeId, nonce: Date.now() } }),
+  setZoom: (zoom) => set({ zoom }),
+  setDrawColor: (kind, color) => set({ drawColors: { ...get().drawColors, [kind]: color } }),
 }));

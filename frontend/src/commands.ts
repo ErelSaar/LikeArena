@@ -5,6 +5,8 @@ import { useModelStore } from './store/modelStore';
 import { useUIStore, type DialogType } from './store/uiStore';
 import { useRunStore, type RunIssue, type SimResults, type SimEvent } from './store/runStore';
 import * as anim from './animation/controller';
+import { viewportApi } from './editor/viewportBridge';
+import { DRAW_TYPES, isAnnotation } from './modules/exits';
 import { parseModelFile, serializeModel, suggestedFileName, ModelFileError } from './persistence/modelFile';
 import {
   supportsFileSystemAccess, getCurrentHandle, setCurrentHandle,
@@ -373,3 +375,75 @@ export function align(mode: import('./store/modelStore').AlignMode) {
   model().alignSelection(mode);
   status(model().past.at(-1)?.label ?? '');
 }
+
+// --- Animate / Draw toolbars, view ------------------------------------------------------
+
+const ANIMATE_WITH_DIALOG = new Set(['Clock', 'Date', 'Variable', 'Level', 'Plot', 'Histogram', 'AnimQueue', 'AnimResource']);
+
+/** Places an Animate or Draw object in the middle of the visible canvas (and opens its dialog). */
+export function addAnnotation(type: import('./modules/types').AnnotationType): void {
+  const api = viewportApi();
+  const c = api?.center() ?? { x: 100, y: 100 };
+  const before = model().model.nodes.length;
+  const node = model().addNode(type, { x: Math.round(c.x - 50), y: Math.round(c.y - 20) });
+  if (model().model.nodes.length === before) return;   // locked during a run
+  const colors = ui().drawColors;
+  if (type === 'Box' || type === 'Ellipse' || type === 'Line') {
+    model().commit(`Color ${node.config.name}`, d => {
+      const n = d.nodes.find(x => x.id === node.id);
+      if (n) Object.assign(n.config, { stroke: colors.line, ...(type !== 'Line' ? { fill: colors.fill } : {}) });
+    });
+  }
+  if (type === 'Text') {
+    model().commit(`Color ${node.config.name}`, d => {
+      const n = d.nodes.find(x => x.id === node.id);
+      if (n) Object.assign(n.config, { color: colors.text });
+    });
+  }
+  status(`Added ${node.config.name}`);
+  if (ANIMATE_WITH_DIALOG.has(type) || type === 'Text') ui().openModuleDialog(type, node.id);
+}
+
+/** Draw toolbar colour buttons: set the colour for new shapes and apply it to the selected ones. */
+export function applyDrawColor(kind: 'line' | 'fill' | 'text', color: string): void {
+  ui().setDrawColor(kind, color);
+  const ids = new Set(model().selectedNodeIds);
+  const targets = model().model.nodes.filter(n => ids.has(n.id) && isAnnotation(n.type));
+  if (!targets.length) return;
+  const field = kind === 'line' ? 'stroke' : kind === 'fill' ? 'fill' : 'color';
+  model().commit(`Change ${kind} color`, d => {
+    for (const n of d.nodes) {
+      if (!ids.has(n.id) || !isAnnotation(n.type)) continue;
+      if (field === 'fill' && !['Box', 'Ellipse', 'Level'].includes(n.type)) continue;
+      if (field === 'stroke' && !['Box', 'Ellipse', 'Line'].includes(n.type)) continue;
+      if (field === 'color' && !['Text', 'Variable'].includes(n.type)) continue;
+      (n.config as unknown as Record<string, unknown>)[field] = color;
+    }
+  });
+}
+
+/** Arrange: Bring to Front / Send to Back (stacking order of the selected objects). */
+export function changeOrder(front: boolean): void {
+  const ids = new Set(model().selectedNodeIds);
+  if (!ids.size) { status('Select an object first.'); return; }
+  const zs = model().model.nodes.map(n => (n.config as { z?: number }).z ?? (DRAW_TYPES.has(n.type) ? -10 : 0));
+  const target = front ? Math.max(...zs) + 1 : Math.min(...zs) - 1;
+  model().commit(front ? 'Bring to Front' : 'Send to Back', d => {
+    for (const n of d.nodes) if (ids.has(n.id)) (n.config as { z?: number }).z = target;
+  });
+}
+
+/** File > Print: prints the flowchart (with its animation objects). */
+export function printFlowchart(): void {
+  document.body.classList.add('printing-canvas');
+  const done = () => { document.body.classList.remove('printing-canvas'); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  window.print();
+  setTimeout(done, 1000);
+}
+
+export const zoomIn = () => viewportApi()?.zoomIn();
+export const zoomOut = () => viewportApi()?.zoomOut();
+export const zoomFit = () => viewportApi()?.fit();
+export const zoomTo = (z: number) => viewportApi()?.zoomTo(z);
+export const openFind = () => ui().openModuleDialog('Find');

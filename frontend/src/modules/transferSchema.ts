@@ -1,14 +1,15 @@
 import type { ArenaModel, ModuleType, StationConfig } from './types';
+import { queueModules } from '../animation/annotations';
 
 // Field definitions for the Advanced Transfer / Advanced Process modules. One
 // schema drives both the module dialog and the module spreadsheet.
 
-export type RefKind = 'stations' | 'transporters' | 'conveyors' | 'files' | 'sequences' | 'resources';
+export type RefKind = 'stations' | 'transporters' | 'conveyors' | 'files' | 'sequences' | 'resources' | 'queues';
 
 export interface FieldDef {
   key: string;
   label: string;
-  kind: 'text' | 'select' | 'dist' | 'ref' | 'targets' | 'resources';
+  kind: 'text' | 'number' | 'color' | 'select' | 'dist' | 'ref' | 'targets' | 'resources' | 'series';
   options?: string[];
   ref?: RefKind;
   help?: string;
@@ -75,6 +76,62 @@ export const TRANSFER_SCHEMA: Partial<Record<ModuleType, FieldDef[]>> = {
     { key: 'matchType', label: 'Type', kind: 'select', options: ['Any Entities', 'Based on Attribute'] },
     { key: 'attributeName', label: 'Attribute Name', kind: 'text', visible: c => c.matchType === 'Based on Attribute' },
   ],
+  // ---- Animate toolbar ----
+  Clock: [
+    { key: 'startTime', label: 'Start Time (hh:mm)', kind: 'text', help: 'Clock time at simulated time 0, e.g. 06:00.' },
+    { key: 'format', label: 'Format', kind: 'select', options: ['24h', '12h'] },
+  ],
+  Date: [
+    { key: 'startDate', label: 'Start Date (YYYY-MM-DD)', kind: 'text' },
+    { key: 'startTime', label: 'Start Time (hh:mm)', kind: 'text' },
+  ],
+  Variable: [
+    { key: 'expression', label: 'Expression', kind: 'text', help: 'Shown live during the run, e.g. NQ(Process 1.Queue), Inventory or TNOW.' },
+    { key: 'decimals', label: 'Decimal Places', kind: 'number' },
+    { key: 'fontSize', label: 'Font Size', kind: 'number' },
+    { key: 'color', label: 'Color', kind: 'color' },
+  ],
+  Level: [
+    { key: 'expression', label: 'Expression', kind: 'text' },
+    { key: 'min', label: 'Minimum', kind: 'text' },
+    { key: 'max', label: 'Maximum', kind: 'text' },
+    { key: 'fill', label: 'Fill Color', kind: 'color' },
+  ],
+  Plot: [
+    { key: 'series', label: 'Expressions', kind: 'series', help: 'Each expression is drawn as a line over simulated time.' },
+    { key: 'yMin', label: 'Y Minimum', kind: 'text', help: 'Empty = automatic.' },
+    { key: 'yMax', label: 'Y Maximum', kind: 'text', help: 'Empty = automatic.' },
+    { key: 'timeRange', label: 'Time Range', kind: 'text', help: 'Width of the time axis in base time units (empty = whole run).' },
+  ],
+  Histogram: [
+    { key: 'expression', label: 'Expression', kind: 'text' },
+    { key: 'min', label: 'Minimum', kind: 'text' },
+    { key: 'max', label: 'Maximum', kind: 'text' },
+    { key: 'cells', label: '# of Cells', kind: 'text' },
+  ],
+  AnimQueue: [{ key: 'queueName', label: 'Queue Name', kind: 'ref', ref: 'queues' }],
+  AnimResource: [{ key: 'resourceName', label: 'Resource Name', kind: 'ref', ref: 'resources' }],
+  // ---- Draw toolbar ----
+  Line: [
+    { key: 'orientation', label: 'Orientation', kind: 'select', options: ['Horizontal', 'Vertical', 'Diagonal Down', 'Diagonal Up'] },
+    { key: 'stroke', label: 'Line Color', kind: 'color' },
+    { key: 'strokeWidth', label: 'Line Width', kind: 'number' },
+  ],
+  Box: [
+    { key: 'stroke', label: 'Line Color', kind: 'color' },
+    { key: 'fill', label: 'Fill Color', kind: 'color' },
+    { key: 'strokeWidth', label: 'Line Width', kind: 'number' },
+  ],
+  Ellipse: [
+    { key: 'stroke', label: 'Line Color', kind: 'color' },
+    { key: 'fill', label: 'Fill Color', kind: 'color' },
+    { key: 'strokeWidth', label: 'Line Width', kind: 'number' },
+  ],
+  Text: [
+    { key: 'text', label: 'Text', kind: 'text' },
+    { key: 'fontSize', label: 'Font Size', kind: 'number' },
+    { key: 'color', label: 'Color', kind: 'color' },
+  ],
 };
 
 export const TRANSFER_TYPES = ['Station', 'Route', 'Request', 'Transport', 'Free', 'Access', 'Convey', 'Exit', 'Start', 'Stop'] as const;
@@ -90,5 +147,6 @@ export function refOptions(model: ArenaModel, ref: RefKind): string[] {
     case 'files': return model.dataModules.files.map(f => f.name);
     case 'sequences': return model.dataModules.sequences.map(s => s.name);
     case 'resources': return model.dataModules.resources.map(r => r.name);
+    case 'queues': return Object.keys(queueModules(model));
   }
 }

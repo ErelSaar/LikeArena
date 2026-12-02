@@ -33,7 +33,7 @@ describe('named views', () => {
     expect(model.views).toEqual([{ name: 'Haifa', key: 'h', x: -100, y: 50, zoom: 1.5 }]);
 
     const set = vi.fn();
-    registerViewport({ get: () => ({ x: 0, y: 0, zoom: 1 }), set });
+    registerViewport({ get: () => ({ x: 0, y: 0, zoom: 1 }), set, zoomIn: vi.fn(), zoomOut: vi.fn(), zoomTo: vi.fn(), fit: vi.fn(), center: () => ({ x: 0, y: 0 }) });
     const e = new KeyboardEvent('keydown', { key: 'H', cancelable: true });
     Object.defineProperty(e, 'target', { value: document.body });
     expect(handleShortcut(e)).toBe(true);

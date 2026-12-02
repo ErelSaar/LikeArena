@@ -1,7 +1,7 @@
 # LikeArena — Task Tracking
 
 ## CURRENT CHECKPOINT
-Upgrade plan in docs/UPGRADE_SPEC.md: ALL phases (A-F) COMPLETE (2026-12-02).
+Upgrade plan in docs/UPGRADE_SPEC.md: ALL phases (A-G) COMPLETE (2026-12-02).
 Course booklet coverage: docs/BOOKLET_COVERAGE.md — every exercise supported, incl. animation.
 NEXT: no planned phase left. Candidates: Enter/Leave/PickStation, Preempt failures, guided transporters,
 Write to File, conveyor animation along the segment path.
@@ -58,6 +58,13 @@ Both servers running:
 - [x] Failure data module (Time / Count; rules Ignore / Wait) attached to resources; Fraction Failed statistic
 - [x] Frontend: schemas, multi-entry Match node, Failure spreadsheet, resource failures column
 - [x] Tests: 154 pytest (hand-computed), 56 Vitest, 35 Playwright
+
+## Upgrade Phase G — Arena toolbars (COMPLETE)
+- [x] Standard toolbar: New/Open/Save/Print, Cut/Copy/Paste/Delete, Undo/Redo, Zoom In/Out/Fit/%, Grid/Snap, Find, Check Model
+- [x] Arrange toolbar: align, distribute, Bring to Front / Send to Back
+- [x] Animate toolbar: Clock, Date, Variable, Level, Plot, Histogram, Queue, Resource (server records watched expressions)
+- [x] Draw toolbar: Line, Box, Ellipse, Text, line/fill/text colours, resize
+- [x] Tests: 158 pytest, 70 Vitest, 43 Playwright
 
 ## Upgrade Phase D — Run controls & animation (COMPLETE)
 - [x] Events carry entity type, seized/released resources, capacity changes, failures/repairs

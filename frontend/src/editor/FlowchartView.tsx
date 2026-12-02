@@ -14,13 +14,14 @@ import BatchNode from './nodes/BatchNode';
 import SeparateNode from './nodes/SeparateNode';
 import AssignNode from './nodes/AssignNode';
 import RecordNode from './nodes/RecordNode';
+import AnnotationNode from './nodes/AnnotationNode';
 import TransferNode from './nodes/TransferNode';
 
 import { useModelStore } from '../store/modelStore';
 import { useUIStore } from '../store/uiStore';
 import type { ModuleType } from '../modules/types';
 import MenuList, { type MenuItem } from '../components/MenuList';
-import { connectionProblem } from '../modules/exits';
+import { connectionProblem, DRAW_TYPES } from '../modules/exits';
 import AnimationLayer from '../animation/AnimationLayer';
 import { registerViewport } from './viewportBridge';
 import { useRunStore } from '../store/runStore';
@@ -53,6 +54,18 @@ const nodeTypes = {
   Delay: TransferNode,
   Release: TransferNode,
   Match: TransferNode,
+  Clock: AnnotationNode,
+  Date: AnnotationNode,
+  Variable: AnnotationNode,
+  Level: AnnotationNode,
+  Plot: AnnotationNode,
+  Histogram: AnnotationNode,
+  AnimQueue: AnnotationNode,
+  AnimResource: AnnotationNode,
+  Line: AnnotationNode,
+  Box: AnnotationNode,
+  Ellipse: AnnotationNode,
+  Text: AnnotationNode,
 };
 
 const EDGE_MARKER = { type: 'arrowclosed' as const, width: 12, height: 12 };
@@ -74,11 +87,22 @@ export default function FlowchartView() {
   const showGrid = useUIStore(s => s.showGrid);
   const documentId = useModelStore(s => s.documentId);
   const locked = useRunStore(s => s.status === 'animating' || s.status === 'paused' || s.status === 'running');
-  const { screenToFlowPosition, fitView, setViewport, getViewport } = useReactFlow();
+  const { screenToFlowPosition, fitView, setViewport, getViewport, zoomIn, zoomOut, zoomTo } = useReactFlow();
   useEffect(() => {
-    registerViewport({ get: getViewport, set: v => { setViewport(v, { duration: 300 }); } });
+    registerViewport({
+      get: getViewport,
+      set: v => { setViewport(v, { duration: 300 }); },
+      zoomIn: () => { zoomIn({ duration: 150 }); },
+      zoomOut: () => { zoomOut({ duration: 150 }); },
+      zoomTo: z => { zoomTo(z, { duration: 150 }); },
+      fit: () => { fitView({ padding: 0.15, duration: 200 }); },
+      center: () => {
+        const r = wrapperRef.current?.getBoundingClientRect();
+        return r ? screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 }) : { x: 0, y: 0 };
+      },
+    });
     return () => registerViewport(null);
-  }, [getViewport, setViewport]);
+  }, [getViewport, setViewport, zoomIn, zoomOut, zoomTo, fitView, screenToFlowPosition]);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
 
@@ -92,6 +116,8 @@ export default function FlowchartView() {
       position: n.position,
       data: { config: n.config },
       selected: sel.has(n.id),
+      // Drawings sit behind the flowchart; Bring to Front / Send to Back change it.
+      zIndex: (n.config as { z?: number }).z ?? (DRAW_TYPES.has(n.type) ? -10 : 0),
     }));
   }, [nodes, selectedNodeIds]);
 
@@ -290,6 +316,7 @@ export default function FlowchartView() {
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
+        onMove={(_e, vp) => useUIStore.getState().setZoom(vp.zoom)}
         isValidConnection={isValidConnection}
         onNodeClick={onNodeClick}
         onNodeDoubleClick={onNodeDoubleClick}

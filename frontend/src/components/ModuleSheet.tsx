@@ -156,7 +156,10 @@ function schemaColumns(type: ModuleType): MCol[] {
     if (f.kind === 'dist') cols.push(...distCols(f.key, f.label));
     else if (f.kind === 'select') cols.push({ key: f.key, label: f.label, width: 120, kind: 'select', options: f.options, inactive });
     else if (f.kind === 'ref') cols.push({ key: f.key, label: f.label, width: 120, kind: 'select', inactive, options: m => ['', ...refOptions(m, f.ref!)] });
-    else if (f.kind === 'resources') {
+    else if (f.kind === 'series') {
+      cols.push({ key: f.key, label: f.label, width: 200, kind: 'summary',
+        summary: c => ((c[f.key] as { expression: string }[]) ?? []).map(r => r.expression).join(', ') || '—' });
+    } else if (f.kind === 'resources') {
       cols.push({ key: f.key, label: f.label, width: 180, kind: 'summary',
         summary: c => ((c[f.key] as { resourceName: string; quantity: unknown }[]) ?? []).map(r => `${r.resourceName} (${r.quantity})`).join(', ') || '—' });
     } else if (f.kind === 'targets') {

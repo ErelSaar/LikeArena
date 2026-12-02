@@ -460,3 +460,26 @@ def test_capacity_and_failure_events_are_logged():
               resources=[resource('R', type='Based on Schedule', schedule='S')], schedules=sched, length=100)
     caps = [(ev['time'], ev['data']['capacity']) for ev in run_replications(m)['events'] if ev['action'] == 'capacity']
     assert caps == [(0, 2), (30, 0), (60, 2), (90, 0)]
+
+
+def test_animation_objects_are_ignored_by_the_simulation_and_watch_expressions():
+    m = model([create('c', 'C', const(1), max_arrivals=3), process('p', 'P', const(5), [('R', 1)]), dispose('d', 'D'),
+               node('clk', 'Clock', name='Clock 1', startTime='06:00'),
+               node('box', 'Box', name='Box 1', width=100, height=50),
+               node('v', 'Variable', name='Waiting', expression='NQ(P.Queue)'),
+               node('pl', 'Plot', name='Plot 1', series=[{'expression': 'NR(R)', 'color': '#f00'}])],
+              chain('c', 'p', 'd'), resources=[resource('R')], length=100)
+    r = run_replications(m)
+    watched = [(ev['time'], ev['data']['key'], ev['data']['v']) for ev in r['events'] if ev['action'] == 'watch']
+    queue = [(t, v) for t, k, v in watched if k == 'v:0']
+    busy = [(t, v) for t, k, v in watched if k == 'pl:0']
+    assert queue == [(0, 0), (1, 1), (2, 2), (5, 1), (10, 0)]
+    assert busy == [(0, 0), (0, 1), (15, 0)]   # idle at the start, busy from the first arrival until the third finishes
+
+
+def test_watch_expressions_are_checked():
+    m = model([create('c', 'C', const(1), max_arrivals=1), dispose('d', 'D'),
+               node('v', 'Variable', name='Bad', expression='NQ(Nowhere)')], chain('c', 'd'))
+    with pytest.raises(ModelError) as e:
+        run_replications(m)
+    assert e.value.issues[0].moduleId == 'v'

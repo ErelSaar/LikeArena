@@ -33,7 +33,8 @@ export interface ParsedModelFile {
 
 const MODULE_TYPES = ['Create', 'Dispose', 'Process', 'Decide', 'Batch', 'Separate', 'Assign', 'Record',
   'Station', 'Route', 'Request', 'Transport', 'Free', 'Access', 'Convey', 'Exit', 'Start', 'Stop', 'ReadWrite',
-  'Hold', 'Signal', 'Seize', 'Delay', 'Release', 'Match'] as const;
+  'Hold', 'Signal', 'Seize', 'Delay', 'Release', 'Match',
+  'Clock', 'Date', 'Variable', 'Level', 'Plot', 'Histogram', 'AnimQueue', 'AnimResource', 'Line', 'Box', 'Ellipse', 'Text'] as const;
 
 const DEFAULT_CONFIG = (type: ModuleType): ModuleConfig => defaultConfigFor(type);
 

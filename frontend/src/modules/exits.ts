@@ -20,7 +20,13 @@ export function decideExits(cfg: DecideConfig): ExitDef[] {
   ];
 }
 
+export const ANNOTATION_TYPES = new Set<ModuleType>(['Clock', 'Date', 'Variable', 'Level', 'Plot', 'Histogram',
+  'AnimQueue', 'AnimResource', 'Line', 'Box', 'Ellipse', 'Text']);
+export const DRAW_TYPES = new Set<ModuleType>(['Line', 'Box', 'Ellipse', 'Text']);
+export const isAnnotation = (type: ModuleType) => ANNOTATION_TYPES.has(type);
+
 export function exitsOf(node: Pick<ArenaNode, 'type' | 'config'>): ExitDef[] {
+  if (isAnnotation(node.type)) return [];
   switch (node.type) {
     case 'Dispose': return [];
     // Route / Transport / Convey send the entity to a Station module, not along a connection.
@@ -39,17 +45,21 @@ export function matchCount(config: unknown): number {
 
 /** Entry points: Match has one per matched queue; Create has none. */
 export function entriesOf(node: Pick<ArenaNode, 'type' | 'config'>): ExitDef[] {
-  if (node.type === 'Create') return [];
+  if (node.type === 'Create' || isAnnotation(node.type)) return [];
   if (node.type === 'Match') return Array.from({ length: matchCount(node.config) }, (_, i) => ({ id: `in${i + 1}`, label: `${i + 1}` }));
   return [{ id: 'in', label: 'Entry' }];
 }
 
 export function hasEntry(type: ModuleType): boolean {
-  return type !== 'Create';
+  return type !== 'Create' && !isAnnotation(type);
 }
 
 /** Canvas size of a module, used for Arrange (align / distribute). */
 export function nodeSize(node: Pick<ArenaNode, 'type' | 'config'>): { width: number; height: number } {
+  if (isAnnotation(node.type)) {
+    const c = node.config as { width?: number; height?: number };
+    return { width: c.width ?? 100, height: c.height ?? 40 };
+  }
   if (node.type === 'Match') return { width: 100, height: Math.max(60, 16 * matchCount(node.config) + 12) };
   if (node.type === 'Decide') {
     const n = exitsOf(node).length;

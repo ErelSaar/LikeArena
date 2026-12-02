@@ -91,6 +91,18 @@ export const defaultConfigFor = (type: ModuleType): ModuleConfig => {
     case 'Release': return { name: 'Release', resources: [{ resourceName: 'Resource 1', quantity: 1 }] };
     case 'Delay': return { name: 'Delay', delay: { type: 'Constant', value: 1, units: 'Minutes' }, allocation: 'Value Added' };
     case 'Match': return { name: 'Match', numberToMatch: '2', matchType: 'Any Entities', attributeName: '' };
+    case 'Clock': return { name: 'Clock', startTime: '00:00', format: '24h', width: 110, height: 40 };
+    case 'Date': return { name: 'Date', startDate: '2026-01-01', startTime: '00:00', width: 150, height: 40 };
+    case 'Variable': return { name: 'Variable', expression: 'TNOW', decimals: 2, fontSize: 16, color: '#000000', width: 100, height: 34 };
+    case 'Level': return { name: 'Level', expression: '', min: '0', max: '10', fill: '#4a78c2', width: 36, height: 120 };
+    case 'Plot': return { name: 'Plot', series: [{ expression: '', color: '#1f77b4' }], yMin: '', yMax: '', timeRange: '', width: 280, height: 170 };
+    case 'Histogram': return { name: 'Histogram', expression: '', min: '0', max: '10', cells: '10', width: 240, height: 150 };
+    case 'AnimQueue': return { name: 'Queue Animation', queueName: '', width: 150, height: 24 };
+    case 'AnimResource': return { name: 'Resource Picture', resourceName: '', width: 70, height: 56 };
+    case 'Line': return { name: 'Line', orientation: 'Horizontal', stroke: '#333333', strokeWidth: 2, width: 160, height: 20 };
+    case 'Box': return { name: 'Box', stroke: '#333333', fill: '#ffffff', strokeWidth: 1, width: 160, height: 100 };
+    case 'Ellipse': return { name: 'Ellipse', stroke: '#333333', fill: '#ffffff', strokeWidth: 1, width: 140, height: 90 };
+    case 'Text': return { name: 'Text', text: 'Text', fontSize: 14, color: '#000000', width: 120, height: 28 };
   }
 };
 

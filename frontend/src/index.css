@@ -486,3 +486,18 @@ body {
   .report-body { overflow: visible !important; }
   .report-nav, .report-actions { display: none !important; }
 }
+
+/* File > Print: only the flowchart */
+@media print {
+  body.printing-canvas * { visibility: hidden; }
+  body.printing-canvas [data-testid=flowchart], body.printing-canvas [data-testid=flowchart] * { visibility: visible; }
+  body.printing-canvas [data-testid=flowchart] { position: fixed; inset: 0; }
+  body.printing-canvas .react-flow__controls, body.printing-canvas .react-flow__minimap { display: none; }
+}
+
+/* Toolbars */
+.toolbar-row { display: flex; align-items: center; gap: 1px; flex-wrap: wrap; }
+.toolbar-group { display: flex; align-items: center; gap: 1px; padding: 0 2px; }
+.toolbar-label { font-size: 9px; color: #666; margin: 0 2px 0 4px; }
+.toolbar-color { width: 22px; height: 18px; padding: 0; border: 1px solid #999; background: none; cursor: pointer; }
+.find-result:hover { background: var(--selection-blue); color: white; }

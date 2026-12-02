@@ -36,6 +36,8 @@ export interface AnimSnapshot {
   created: Record<string, number>;
   disposed: Record<string, number>;
   resources: Record<string, AnimResource>;
+  /** Values of Animate expressions: key "objectId:index" -> samples (time, value) up to now. */
+  watch: Record<string, { t: number[]; v: number[] }>;
 }
 
 export interface PlaybackOptions {
@@ -63,6 +65,7 @@ export class Playback {
   private created: Record<string, number> = {};
   private disposed: Record<string, number> = {};
   private resources: Record<string, AnimResource> = {};
+  private watch: Record<string, { t: number[]; v: number[] }> = {};
 
   constructor(events: SimEvent[], opts: PlaybackOptions, endTime?: number) {
     this.events = events;
@@ -88,6 +91,7 @@ export class Playback {
     this.created = {};
     this.disposed = {};
     this.resources = {};
+    this.watch = {};
     for (const [name, cap] of Object.entries(this.opts.resources)) {
       this.resources[name] = { busy: 0, capacity: cap, failed: false };
     }
@@ -153,6 +157,13 @@ export class Playback {
   private apply(i: number): void {
     const ev = this.events[i];
     const data = (ev.data ?? {}) as Record<string, unknown>;
+    if (ev.action === 'watch') {
+      const key = String(data.key);
+      const series = (this.watch[key] ??= { t: [], v: [] });
+      series.t.push(ev.time);
+      series.v.push(Number(data.v));
+      return;
+    }
     if (!ev.entityId) {
       const name = String(data.resource ?? '');
       const r = (this.resources[name] ??= { busy: 0, capacity: 0, failed: false });
@@ -218,6 +229,8 @@ export class Playback {
       created: { ...this.created },
       disposed: { ...this.disposed },
       resources: Object.fromEntries(Object.entries(this.resources).map(([k, v]) => [k, { ...v }])),
+      // Series only grow, so sharing the arrays is safe; length is read at render time.
+      watch: Object.fromEntries(Object.entries(this.watch).map(([k, s]) => [k, { t: s.t.slice(), v: s.v.slice() }])),
     };
   }
 }

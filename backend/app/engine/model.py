@@ -171,6 +171,7 @@ class CompiledModel:
     variables: dict[str, VariableSpec]
     entity_types: list[str]
     warnings: list[Issue]
+    watchers: list[tuple[str, str, str, CompiledExpression]] = field(default_factory=list)
     stations: dict[str, str] = field(default_factory=dict)          # station key -> Station node id
     station_names: dict[str, str] = field(default_factory=dict)     # station key -> display name
     station_numbers: dict[str, int] = field(default_factory=dict)   # station key -> number (1-based)
@@ -750,6 +751,8 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
         if not nid or ntype is None:
             err('A module without an id or type was found.')
             continue
+        if ntype in ANNOTATION_TYPES:
+            continue   # animation / drawing objects are not part of the simulation logic
         if not name:
             err(f'A {ntype} module has no name.', nid)
             name = f'{ntype} ({nid[:6]})'
@@ -760,6 +763,23 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
 
     if not any(n.type == 'Create' for n in nodes.values()):
         err('The model needs at least one Create module.')
+
+    # ---- Animation objects that show expressions (evaluated during replication 1) ----
+    watchers: list[tuple[str, str, str, CompiledExpression]] = []
+    for n in nodes_raw:
+        ntype = n.get('type')
+        if ntype not in WATCH_TYPES:
+            continue
+        nid = str(n.get('id', ''))
+        cfg = n.get('config') or {}
+        label = str(cfg.get('name') or ntype)
+        texts = ([(f"{nid}:{i}", s.get('expression')) for i, s in enumerate(cfg.get('series') or [])]
+                 if ntype == 'Plot' else [(f'{nid}:0', cfg.get('expression'))])
+        for key, text in texts:
+            try:
+                watchers.append((key, nid, label, compile_expression(text if text not in (None, '') else '', symbols)))
+            except ExpressionError as e:
+                err(f"'{label}': expression: {e}", nid)
 
     # ---- Connections ----
     raw_cfg = {str(n.get('id')): n.get('config') or {} for n in nodes_raw}
@@ -1135,9 +1155,13 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
     if errors:
         return None, errors, warnings
     return CompiledModel(nodes, run, symbols, resources, queues, schedules, variables,
-                         entity_types, warnings, stations, station_names, station_numbers, sequences,
+                         entity_types, warnings, watchers, stations, station_names, station_numbers, sequences,
                          transporters, conveyors, files), errors, warnings
 
+
+# Animate toolbar objects (shown during the animation) and Draw toolbar shapes: no simulation logic.
+WATCH_TYPES = {'Variable', 'Level', 'Plot', 'Histogram'}
+ANNOTATION_TYPES = WATCH_TYPES | {'Clock', 'Date', 'AnimQueue', 'AnimResource', 'Line', 'Box', 'Ellipse', 'Text'}
 
 KNOWN_TYPES = {'Create', 'Dispose', 'Process', 'Decide', 'Batch', 'Separate', 'Assign', 'Record', 'Station', 'Route',
                'Request', 'Transport', 'Free', 'Access', 'Convey', 'Exit', 'Start', 'Stop', 'ReadWrite',

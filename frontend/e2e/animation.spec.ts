@@ -94,7 +94,7 @@ test('Named views: a hot key brings back a saved view', async ({ page }) => {
   await expect(page.getByRole('cell', { name: 'Plant' })).toBeVisible();
   await page.getByRole('button', { name: 'OK' }).click();
   const saved = await viewport.getAttribute('style');
-  await page.getByTitle('Zoom In').click();
+  await page.getByLabel('Standard toolbar').getByTitle('Zoom In').click();
   await expect(viewport).not.toHaveAttribute('style', saved!);
   await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('p');

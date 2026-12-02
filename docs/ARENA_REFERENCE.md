@@ -243,4 +243,14 @@ in sections, OK/Cancel/Help buttons.
     squares (busy / idle / failed / inactive) and Create / Dispose counters below. Entity pictures are simple shapes.
 40. While a run is animated the model is read-only (Arena: the model is in run mode until End).
 41. Named Views (View > Named Views) store a canvas position with a one-character hot key in the model.
+42. Toolbars: Standard (file, print, clipboard, undo, zoom, grid/snap, Find, Check Model), Run, Draw, Animate and
+    Arrange. Animate / Draw objects are placed in the middle of the visible canvas (Arena: click on the canvas) and
+    are stored with the flowchart; they have no entry or exit points and are ignored by the simulation logic.
+43. Animate objects: Clock (start time, 24 h / 12 h), Date, Variable, Level, Plot (step lines over simulated time,
+    whole run unless a time range is set), Histogram (share of time in each cell), Queue and Resource pictures.
+    Expressions of Variable / Level / Plot / Histogram are evaluated by the server after every event of
+    replication 1 and recorded when they change (max 20,000 values); they may use variables, NQ / NR / MR / NC,
+    TNOW and constants, not entity attributes.
+44. Draw objects: Line (horizontal / vertical / diagonal in its frame), Box, Ellipse, Text, with line, fill and text
+    colours and resizing. Drawings are kept behind the modules unless brought to front.
 

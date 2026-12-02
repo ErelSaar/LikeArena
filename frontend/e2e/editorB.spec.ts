@@ -129,6 +129,6 @@ test('Arrange > Align Top lines up the selection', async ({ page }) => {
 
 test('Project Bar data modules open their spreadsheet', async ({ page }) => {
   await page.getByText('Basic Process Data').click();
-  await page.getByRole('button', { name: 'Variable' }).click();
+  await page.locator('.module-palette-item', { hasText: 'Variable' }).click();
   await expect(page.getByRole('tab', { name: 'Variable' })).toHaveAttribute('aria-selected', 'true');
 });

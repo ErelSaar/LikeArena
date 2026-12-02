@@ -34,6 +34,7 @@ from .statistics import Counter, Tally, TimePersistent
 
 MAX_EVENTS_LOGGED = 20_000
 MAX_TALLY_OBSERVATIONS = 100_000
+MAX_WATCH_EVENTS = 20_000
 DEFAULT_MAX_STEPS = 20_000_000
 
 
@@ -1407,6 +1408,29 @@ class Replication:
 
         end = cm.run.length
         steps = 0
+        watch = self.log_events and bool(cm.watchers)
+        watch_last: dict[str, float] = {}
+        watch_count = 0
+
+        def record_watch() -> None:
+            nonlocal watch_count
+            for key, nid, name, expr in cm.watchers:
+                if watch_count >= MAX_WATCH_EVENTS:
+                    return
+                try:
+                    v = expr(self, None)
+                except ExpressionError as e:
+                    raise SimulationError(f"'{name}': {e} (animation objects can show variables, NQ, NR, NC, TNOW "
+                                          f"... but not entity attributes)", nid) from None
+                if math.isnan(v) or watch_last.get(key) == v:
+                    continue
+                watch_last[key] = v
+                watch_count += 1
+                self.events.append({'time': round(env.now, 9), 'entityId': '', 'action': 'watch',
+                                    'moduleId': nid, 'data': {'key': key, 'v': v}})
+
+        if watch:
+            record_watch()
         while True:
             if self.stop_time is not None:
                 break
@@ -1421,6 +1445,8 @@ class Replication:
                 original = e.__cause__ if isinstance(e.__cause__, SimulationError) else e
                 raise original from None
             steps += 1
+            if watch:
+                record_watch()
             if steps % 2000 == 0:
                 if self.deadline is not None and time.monotonic() > self.deadline:
                     raise SimulationLimitError(

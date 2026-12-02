@@ -24,6 +24,9 @@ export default function SchemaDialog({ type, config, model, onSave, onClose }: {
     if (type === 'Seize' || type === 'Release') {
       out.resources = ((out.resources as { resourceName: string }[]) ?? []).filter(r => r.resourceName.trim());
     }
+    if (type === 'Plot') {
+      out.series = ((out.series as { expression: string }[]) ?? []).filter(r => r.expression.trim());
+    }
     if (type === 'ReadWrite') {
       out.assignments = ((out.assignments as { target: string }[]) ?? []).filter(a => a.target.trim());
     }
@@ -42,6 +45,43 @@ export default function SchemaDialog({ type, config, model, onSave, onClose }: {
             <div key={f.key}>
               <div style={{ fontWeight: 'bold', fontSize: 11, margin: '6px 0 2px' }}>{f.label}</div>
               <DistributionEditor dist={value as Distribution} onChange={d => set(f.key, d)} />
+            </div>
+          );
+        }
+        if (f.kind === 'color') {
+          return (
+            <FieldRow key={f.key} label={f.label}>
+              <input type="color" aria-label={f.label} value={String(value ?? '#000000')} onChange={e => set(f.key, e.target.value)} />
+            </FieldRow>
+          );
+        }
+        if (f.kind === 'number') {
+          return (
+            <FieldRow key={f.key} label={f.label}>
+              <FieldInput value={String(value ?? '')} width={70}
+                onChange={v => set(f.key, v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : v)} />
+            </FieldRow>
+          );
+        }
+        if (f.kind === 'series') {
+          const rows = (value as { expression: string; color: string }[]) ?? [];
+          return (
+            <div key={f.key} style={{ marginTop: 6 }}>
+              <div style={{ fontWeight: 'bold', fontSize: 11 }}>{f.label}</div>
+              {f.help && <div style={{ fontSize: 10, color: '#555', marginBottom: 3 }}>{f.help}</div>}
+              {rows.map((r, i) => (
+                <div key={i} style={{ display: 'flex', gap: 4, alignItems: 'center', marginBottom: 2 }}>
+                  <span style={{ fontSize: 11, minWidth: 20 }}>{i + 1}.</span>
+                  <input className="field-input" aria-label={`Expression ${i + 1}`} value={r.expression} style={{ width: 220 }}
+                    onChange={e => set(f.key, rows.map((x, j) => (j === i ? { ...x, expression: e.target.value } : x)))} />
+                  <input type="color" aria-label={`Color ${i + 1}`} value={r.color || '#1f77b4'}
+                    onChange={e => set(f.key, rows.map((x, j) => (j === i ? { ...x, color: e.target.value } : x)))} />
+                  <button className="dialog-btn" style={{ padding: '0 6px', fontSize: 10 }}
+                    onClick={() => set(f.key, rows.filter((_, j) => j !== i))}>✕</button>
+                </div>
+              ))}
+              <button className="dialog-btn" style={{ fontSize: 10 }}
+                onClick={() => set(f.key, [...rows, { expression: '', color: ['#1f77b4', '#d62728', '#2ca02c', '#9467bd'][rows.length % 4] }])}>+ Add</button>
             </div>
           );
         }

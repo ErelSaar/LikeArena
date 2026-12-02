@@ -219,6 +219,41 @@ export interface MatchConfig {
   attributeName: string;
 }
 
+/** Config of Animate / Draw objects; unused fields are simply absent. */
+export interface AnnotationConfig {
+  name: string;
+  width?: number;
+  height?: number;
+  /** Stacking order (Bring to Front / Send to Back). */
+  z?: number;
+  // Clock / Date
+  startTime?: string;           // "06:00"
+  startDate?: string;           // "2026-01-01"
+  format?: '24h' | '12h';
+  // Variable / Level / Histogram
+  expression?: string;
+  decimals?: number;
+  min?: string;
+  max?: string;
+  cells?: string;
+  // Plot
+  series?: { expression: string; color: string }[];
+  yMin?: string;
+  yMax?: string;
+  timeRange?: string;
+  // AnimQueue / AnimResource
+  queueName?: string;
+  resourceName?: string;
+  // Draw
+  stroke?: string;
+  fill?: string;
+  strokeWidth?: number;
+  orientation?: 'Horizontal' | 'Vertical' | 'Diagonal Down' | 'Diagonal Up';
+  text?: string;
+  fontSize?: number;
+  color?: string;
+}
+
 // ---- Data Module Configs ----
 
 export interface EntityData {
@@ -297,7 +332,11 @@ export type BasicModuleType = 'Create' | 'Dispose' | 'Process' | 'Decide' | 'Bat
 export type TransferModuleType =
   | 'Station' | 'Route' | 'Request' | 'Transport' | 'Free' | 'Access' | 'Convey' | 'Exit' | 'Start' | 'Stop';
 export type ProcessModuleType = 'Hold' | 'Signal' | 'Seize' | 'Delay' | 'Release' | 'Match' | 'ReadWrite';
-export type ModuleType = BasicModuleType | TransferModuleType | ProcessModuleType;
+/** Animate toolbar objects (live during a run) and Draw toolbar shapes. They are not part of the logic. */
+export type AnimateType = 'Clock' | 'Date' | 'Variable' | 'Level' | 'Plot' | 'Histogram' | 'AnimQueue' | 'AnimResource';
+export type DrawType = 'Line' | 'Box' | 'Ellipse' | 'Text';
+export type AnnotationType = AnimateType | DrawType;
+export type ModuleType = BasicModuleType | TransferModuleType | ProcessModuleType | AnnotationType;
 
 export type ModuleConfig =
   | CreateConfig
@@ -322,7 +361,8 @@ export type ModuleConfig =
   | SeizeConfig
   | ReleaseConfig
   | DelayConfig
-  | MatchConfig;
+  | MatchConfig
+  | AnnotationConfig;
 
 export interface ArenaNode {
   id: string;
