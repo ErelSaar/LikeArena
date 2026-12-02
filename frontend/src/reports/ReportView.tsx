@@ -13,7 +13,7 @@ import { useModelStore } from '../store/modelStore';
 interface StatDef {
   key: string;
   label: string;
-  kind: 'time' | 'count' | 'number' | 'fraction';
+  kind: 'time' | 'count' | 'number' | 'fraction' | 'cost';
 }
 
 interface GroupDef {
@@ -32,14 +32,22 @@ const T = (key: string, label: string): StatDef => ({ key, label, kind: 'time' }
 const C = (key: string, label: string): StatDef => ({ key, label, kind: 'count' });
 const N = (key: string, label: string): StatDef => ({ key, label, kind: 'number' });
 const F = (key: string, label: string): StatDef => ({ key, label, kind: 'fraction' });
+const M = (key: string, label: string): StatDef => ({ key, label, kind: 'cost' });
+
+// Arena costing (reported only when a cost rate is set in the Entity or Resource spreadsheet).
+const ALLOCATION_COSTS = [M('VACost', 'VA Cost'), M('NVACost', 'NVA Cost'), M('WaitCost', 'Wait Cost'),
+  M('TransferCost', 'Transfer Cost'), M('OtherCost', 'Other Cost')];
 
 const SECTIONS: SectionDef[] = [
   { id: 'kpi', title: 'Key Performance Indicators', category: 'system', groups: [
     { title: 'System', stats: [C('NumberOut', 'Number Out')] },
+    { title: 'Costs', stats: [M('TotalCost', 'Total Cost'), M('EntityCost', 'Entity Cost (Holding)'), M('ResourceCost', 'Resource Cost')] },
+    { title: 'Cost Allocated to Entities', stats: ALLOCATION_COSTS },
   ] },
   { id: 'entity', title: 'Entity', category: 'entities', groups: [
     { title: 'Time', stats: [T('VATime', 'VA Time'), T('NVATime', 'NVA Time'), T('WaitTime', 'Wait Time'),
       T('TransferTime', 'Transfer Time'), T('OtherTime', 'Other Time'), T('TotalTime', 'Total Time')] },
+    { title: 'Cost per Entity', stats: [...ALLOCATION_COSTS, M('TotalCost', 'Total Cost')] },
     { title: 'Other', stats: [C('NumberIn', 'Number In'), C('NumberOut', 'Number Out'), N('WIP', 'WIP')] },
   ] },
   { id: 'process', title: 'Process', category: 'processes', groups: [
@@ -56,6 +64,8 @@ const SECTIONS: SectionDef[] = [
     { title: 'Usage', stats: [F('InstantaneousUtilization', 'Instantaneous Utilization'), N('NumberBusy', 'Number Busy'),
       N('NumberScheduled', 'Number Scheduled'), F('ScheduledUtilization', 'Scheduled Utilization'),
       C('TotalNumberSeized', 'Total Number Seized'), F('FractionFailed', 'Fraction of Time Failed')] },
+    { title: 'Cost', stats: [M('BusyCost', 'Busy Cost'), M('IdleCost', 'Idle Cost'), M('UsageCost', 'Usage Cost'),
+      M('TotalCost', 'Total Cost')] },
   ] },
   { id: 'transporter', title: 'Transporter', category: 'transporters', groups: [
     { title: 'Usage', stats: [N('NumberBusy', 'Number Busy'), F('Utilization', 'Utilization')] },
@@ -84,7 +94,7 @@ function fmt(v: number | null | undefined, kind: StatDef['kind']): string {
   if (v === null || v === undefined || Number.isNaN(v)) return '—';
   if (Math.abs(v) < 1e-12) v = 0;
   if (kind === 'count' && Number.isInteger(v)) return v.toLocaleString('en-US');
-  if (kind === 'count') return v.toFixed(2);
+  if (kind === 'count' || kind === 'cost') return v.toFixed(2);
   return v.toFixed(4);
 }
 

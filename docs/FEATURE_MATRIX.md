@@ -38,6 +38,7 @@ Legend: [ ] Not started | [~] In progress | [x] Complete | [!] Known deviation
 | Warm-up period handling (statistics cleared) | - | [x] | [x] | [x] | |
 | Deterministic seeding (Run Setup seed) | [x] | [x] | [x] | [x] | |
 | Time-unit conversion (base units, hours per day) | [x] | [x] | [x] | [x] | |
+| Costing (entity holding, resource busy/idle/per use, VA/NVA/Wait/Transfer/Other cost) | [x] | [x] | [x] | [x] | 2026-12-02 |
 
 ## Phase 4: Basic Process Modules
 
@@ -114,7 +115,7 @@ Legend: [ ] Not started | [~] In progress | [x] Complete | [!] Known deviation
 
 | Feature | Status |
 |---|---|
-| Input Analyzer (distribution fitting) | [ ] |
+| Input Analyzer (distribution fitting) | [x] Tools > Input Analyzer, /api/fit |
 | Output Analyzer (output statistics) | [ ] |
 | Experiment comparison | [ ] |
 

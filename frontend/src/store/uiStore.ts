@@ -8,7 +8,7 @@ export type ModuleTab = ModuleType;
 /** Spreadsheet shows a data module, or all flowchart modules of one type (Arena behaviour). */
 export type SpreadsheetTab = DataTab | ModuleTab;
 
-export type DialogType = ModuleType | 'RunSetup' | 'About' | 'NamedViews' | 'Find' | null;
+export type DialogType = ModuleType | 'RunSetup' | 'About' | 'NamedViews' | 'Find' | 'InputAnalyzer' | null;
 
 export interface MessageBoxRequest {
   title: string;

@@ -56,8 +56,9 @@ const SHEETS: Record<DataTab, SheetDef> = {
     columns: [
       { key: 'name', label: 'Name', width: 140, kind: 'name' },
       { key: 'initialPicture', label: 'Initial Picture', width: 110, kind: 'select', options: ['Person', 'Box', 'Report', 'Truck', 'Ball', 'Widget'] },
+      { key: 'costPerHour', label: 'Holding Cost / Hour', width: 120, kind: 'number', min: 0 },
     ],
-    newRow: name => ({ name, picture: 'Person', initialPicture: 'Person' }),
+    newRow: name => ({ name, picture: 'Person', initialPicture: 'Person', costPerHour: 0 }),
   },
   Queue: {
     kind: 'queues',

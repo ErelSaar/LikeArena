@@ -78,6 +78,9 @@ class ResourceSpec:
     capacity: float               # math.inf for infinite
     schedule: Optional[ScheduleSpec] = None
     failures: list[tuple[FailureSpec, str]] = field(default_factory=list)   # (failure, rule Ignore | Wait)
+    busy_cost: float = 0.0        # Busy / Hour (per unit)
+    idle_cost: float = 0.0        # Idle / Hour (per unit)
+    use_cost: float = 0.0         # Per Use (each seize)
 
 
 @dataclass
@@ -179,6 +182,14 @@ class CompiledModel:
     transporters: dict[str, TransporterSpec] = field(default_factory=dict)
     conveyors: dict[str, ConveyorSpec] = field(default_factory=dict)
     files: dict[str, FileSpec] = field(default_factory=dict)
+    holding_costs: dict[str, float] = field(default_factory=dict)   # entity type (lower case) -> Holding Cost / Hour
+    hours_per_base_unit: float = 1.0
+
+    @property
+    def costing(self) -> bool:
+        """True when any cost rate is set; cost statistics are reported only then."""
+        return any(self.holding_costs.values()) or any(
+            r.busy_cost or r.idle_cost or r.use_cost for r in self.resources.values())
 
 
 # --- Helpers --------------------------------------------------------------------
@@ -498,6 +509,18 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
         rspec = resources.get(str(r.get('name', '')).strip().lower())
         if not rspec:
             continue
+        for attr, key, label in (('busy_cost', 'costPerBusy', 'Busy / Hour'), ('idle_cost', 'costPerHour', 'Idle / Hour'),
+                                 ('use_cost', 'costPerUse', 'Per Use')):
+            raw = r.get(key)
+            if raw in (None, ''):
+                continue
+            try:
+                v = _f(raw, label)
+                if v < 0:
+                    raise ExpressionError(f'{label} cannot be negative')
+                setattr(rspec, attr, v)
+            except ExpressionError as e:
+                err(f"Resource '{rspec.name}': {e}")
         for fr in r.get('failures') or []:
             fname = str(fr.get('failureName') or '').strip()
             rule = fr.get('rule') or 'Ignore'
@@ -822,6 +845,18 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
             return None
 
     entity_types: list[str] = [str(e.get('name')).strip() for e in dm.get('entities') or [] if e.get('name')]
+    holding_costs: dict[str, float] = {}
+    for ent in dm.get('entities') or []:
+        raw = ent.get('costPerHour')
+        if not ent.get('name') or raw in (None, ''):
+            continue
+        try:
+            v = _f(raw, 'Holding Cost / Hour')
+            if v < 0:
+                raise ExpressionError('Holding Cost / Hour cannot be negative')
+            holding_costs[str(ent.get('name')).strip().lower()] = v
+        except ExpressionError as exc:
+            err(f"Entity '{ent.get('name')}': {exc}")
     raw_by_id = {str(n.get('id')): n for n in nodes_raw}
 
     for nid, spec in nodes.items():
@@ -1156,7 +1191,8 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
         return None, errors, warnings
     return CompiledModel(nodes, run, symbols, resources, queues, schedules, variables,
                          entity_types, warnings, watchers, stations, station_names, station_numbers, sequences,
-                         transporters, conveyors, files), errors, warnings
+                         transporters, conveyors, files, holding_costs,
+                         time_unit_factor(run.base_unit, 'Hours', run.hours_per_day)), errors, warnings
 
 
 # Animate toolbar objects (shown during the animation) and Draw toolbar shapes: no simulation logic.

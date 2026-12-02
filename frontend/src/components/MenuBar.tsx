@@ -87,6 +87,7 @@ export default function MenuBar() {
     {
       label: 'Tools',
       items: [
+        { label: 'Input Analyzer...', action: () => ui.openModuleDialog('InputAnalyzer') },
         { label: 'Run Setup...', action: () => ui.openModuleDialog('RunSetup') },
       ],
     },

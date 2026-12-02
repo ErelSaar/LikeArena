@@ -3,8 +3,8 @@
 ## CURRENT CHECKPOINT
 Upgrade plan in docs/UPGRADE_SPEC.md: ALL phases (A-G) COMPLETE (2026-12-02).
 Course booklet coverage: docs/BOOKLET_COVERAGE.md — every exercise supported, incl. animation.
-NEXT: no planned phase left. Candidates: Enter/Leave/PickStation, Preempt failures, guided transporters,
-Write to File, conveyor animation along the segment path.
+Arena comparison: docs/ARENA_COMPARISON.md. Items 1 (Costing) and 2 (Input Analyzer) DONE (2026-12-02).
+NEXT: item 3 (Process Analyzer / scenario comparison), then items 5 + 8, 7 + 9, 11, 4 + 6 (see its order).
 
 Both servers running:
 - Frontend: http://localhost:5173
@@ -65,6 +65,11 @@ Both servers running:
 - [x] Animate toolbar: Clock, Date, Variable, Level, Plot, Histogram, Queue, Resource (server records watched expressions)
 - [x] Draw toolbar: Line, Box, Ellipse, Text, line/fill/text colours, resize
 - [x] Tests: 158 pytest, 70 Vitest, 43 Playwright
+
+## Arena comparison items 1-2 (COMPLETE)
+- [x] Costing: entity Holding Cost / Hour, resource Busy / Idle / Per Use; entity, resource and system cost statistics
+- [x] Input Analyzer: /api/fit (10 distributions, square error, chi-square, K-S, empirical) + Tools > Input Analyzer
+- [x] Tests: 173 pytest, 73 Vitest, 45 Playwright (incl. inputAnalyzer.spec.ts)
 
 ## Upgrade Phase D — Run controls & animation (COMPLETE)
 - [x] Events carry entity type, seized/released resources, capacity changes, failures/repairs

@@ -253,4 +253,18 @@ in sections, OK/Cancel/Help buttons.
     TNOW and constants, not entity attributes.
 44. Draw objects: Line (horizontal / vertical / diagonal in its frame), Box, Ellipse, Text, with line, fill and text
     colours and resizing. Drawings are kept behind the modules unless brought to front.
+45. Costing: Entity Holding Cost / Hour and Resource Busy / Hour, Idle / Hour and Per Use are applied. While an
+    entity accumulates time (delay, queue wait, transfer ...) it accrues its holding cost plus the busy cost of every
+    resource unit it holds, in the allocation of that time (VA, NVA, Wait, Transfer, Other); the per-use cost goes to
+    the allocation of the seizing Process (Value Added for a Seize module). Costs are recorded when the time is added,
+    so an activity still in progress at the end of the run is not in the allocated costs, while resource busy cost
+    (from the time-average number busy) includes it. System Total Cost = entity holding cost + resource costs
+    (busy + idle + usage). Duplicates and a temporary batch's members carry the costs as they carry the times
+    (Arena's "Percent Cost to Duplicates" is not supported). Initial entity costs (Initial VA Cost ...) are not
+    supported. Cost statistics are reported only when a cost rate is set.
+46. Input Analyzer (Tools menu): fits EXPO, NORM, TRIA, UNIF, ERLA, GAMM, WEIB, LOGN, BETA (scaled to the histogram
+    range) and POIS (integer data), ranked by square error, with chi-square and K-S p-values, and empirical CONT /
+    DISC expressions. Lower-bounded distributions also try an offset at or just below the data minimum. Parameters
+    are maximum likelihood estimates (Arena uses its own estimators, so the numbers can differ slightly); default
+    number of intervals is about the square root of the number of values. Data are pasted or read from a text file.
 

@@ -260,8 +260,8 @@ export interface EntityData {
   name: string;
   picture: string;
   initialPicture: string;
+  /** Holding Cost / Hour (Arena costing). */
   costPerHour?: number;
-  initialCostPerHour?: number;
 }
 
 export type QueueDiscipline = 'FIFO' | 'LIFO' | 'Lowest Attribute Value' | 'Highest Attribute Value' | 'Cyclical';

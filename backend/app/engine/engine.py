@@ -56,7 +56,7 @@ class SimulationLimitError(SimulationError):
 
 class Entity:
     __slots__ = ('serial', 'type', 'create_time', 'attrs', 'picture', 'va', 'nva', 'wait',
-                 'transfer', 'other', 'held', 'members', 'station', 'sequence', 'jobstep', 'unit', 'slot')
+                 'transfer', 'other', 'cost', 'held', 'members', 'station', 'sequence', 'jobstep', 'unit', 'slot')
 
     def __init__(self, serial: int, etype: str, create_time: float):
         self.serial = serial
@@ -65,6 +65,7 @@ class Entity:
         self.attrs: dict[str, float] = {}
         self.picture = ''
         self.va = self.nva = self.wait = self.transfer = self.other = 0.0
+        self.cost = [0.0] * 5                   # VA, NVA, Wait, Transfer, Other cost (Arena entity costing)
         self.held: dict[str, float] = {}
         self.members: Optional[list['Entity']] = None
         self.station: Optional[str] = None      # current station key (Advanced Transfer)
@@ -87,6 +88,10 @@ class Entity:
             self.wait += dt
         else:
             self.other += dt
+
+
+ALLOC_INDEX = {'Value Added': 0, 'Non-Value Added': 1, 'Wait': 2, 'Transfer': 3, 'Other': 4}
+COST_KEYS = ('VACost', 'NVACost', 'WaitCost', 'TransferCost', 'OtherCost')
 
 
 class Waiter:
@@ -260,12 +265,13 @@ class ProcessStats:
 class EntityTypeStats:
     def __init__(self, now: float) -> None:
         self.va, self.nva, self.wait, self.transfer, self.other, self.total = (Tally() for _ in range(6))
+        self.costs = [Tally() for _ in range(6)]   # VA, NVA, Wait, Transfer, Other, Total cost per entity
         self.number_in = Counter()
         self.number_out = Counter()
         self.wip = TimePersistent(now, 0)
 
     def clear(self, now: float) -> None:
-        for t in (self.va, self.nva, self.wait, self.transfer, self.other, self.total):
+        for t in (self.va, self.nva, self.wait, self.transfer, self.other, self.total, *self.costs):
             t.clear()
         self.number_in.clear()
         self.number_out.clear()
@@ -278,6 +284,9 @@ class EntityTypeStats:
         self.transfer.record(e.transfer)
         self.other.record(e.other)
         self.total.record(now - e.create_time)
+        for i, c in enumerate(e.cost):
+            self.costs[i].record(c)
+        self.costs[5].record(sum(e.cost))
 
 
 def _tally_mean(t: Tally) -> Optional[float]:
@@ -310,6 +319,12 @@ class Replication:
 
         now = 0.0
         self.resources = {k: ResourceState(r, now) for k, r in cm.resources.items()}
+        # Costing: rates are per hour, times are in base units.
+        self.hours = cm.hours_per_base_unit
+        self.holding = cm.holding_costs
+        self.busy_rates = {k: r.busy_cost for k, r in cm.resources.items() if r.busy_cost}
+        self.sys_cost = [0.0] * 5      # cost allocated to entities (holding + busy + use), by category
+        self.sys_holding = 0.0
         self.queues = {k: QueueState(q, now) for k, q in cm.queues.items()}
         for node in cm.nodes.values():
             if node.type == 'Process' and node.c.get('seize'):
@@ -476,10 +491,36 @@ class Replication:
         if len(obs) < MAX_TALLY_OBSERVATIONS:
             obs.append(value)
 
+    # ----- costing ------------------------------------------------------------------
+    def _accrue(self, e: Entity, allocation: str, dt: float) -> None:
+        """Add dt (base units) to the entity's time in this allocation, and its cost: the
+        entity's holding cost plus the busy cost of every resource unit it holds."""
+        e.add_time(allocation, dt)
+        if dt <= 0:
+            return
+        hold = self.holding.get(e.type.lower(), 0.0)
+        rate = hold
+        if self.busy_rates and e.held:
+            for k, qty in e.held.items():
+                rate += self.busy_rates.get(k, 0.0) * qty
+        if rate:
+            cost = rate * dt * self.hours
+            i = ALLOC_INDEX.get(allocation, 4)
+            e.cost[i] += cost
+            self.sys_cost[i] += cost
+            self.sys_holding += hold * dt * self.hours
+
+    def _charge(self, e: Entity, allocation: str, cost: float) -> None:
+        i = ALLOC_INDEX.get(allocation, 4)
+        e.cost[i] += cost
+        self.sys_cost[i] += cost
+
     # ----- statistics reset at warm-up ------------------------------------------
     def _warmup(self) -> Generator:
         yield self.env.timeout(self.cm.run.warmup)
         now = self.env.now
+        self.sys_cost = [0.0] * 5
+        self.sys_holding = 0.0
         for st in self.entity_stats.values():
             st.clear(now)
         for ps in self.process_stats.values():
@@ -520,7 +561,7 @@ class Replication:
                 if all(r.free() >= qty - 1e-12 for r, qty in w.needs):
                     now = self.env.now
                     waited = w.queue.remove(w, now)
-                    w.entity.wait += waited
+                    self._accrue(w.entity, 'Wait', waited)
                     for r, qty in w.needs:
                         r.change_busy(now, qty)
                         r.seized.add()
@@ -718,6 +759,9 @@ class Replication:
             self._try_allocate()
             waited = yield w.event
             self._log(e, 'seize', node.id, resources=[[r.spec.name, qty] for r, qty in needs])
+            for r, _ in needs:
+                if r.spec.use_cost:
+                    self._charge(e, c['allocation'] if node.type == 'Process' else 'Value Added', r.spec.use_cost)
 
         delay = 0.0
         if c['delay_enabled']:
@@ -725,7 +769,7 @@ class Replication:
             if delay > 0:
                 self._log(e, 'delay', node.id, duration=delay)
                 yield env.timeout(delay)
-            e.add_time(c['allocation'], delay)
+            self._accrue(e, c['allocation'], delay)
 
         if c['release']:
             for r, qty in needs:
@@ -844,7 +888,7 @@ class Replication:
         del waiting[:size]
         members: list[Entity] = []
         for mw in members_w:
-            mw.entity.wait += q.remove(mw, now)
+            self._accrue(mw.entity, 'Wait', q.remove(mw, now))
             members.append(mw.entity)
             self._leave_wip(mw.entity)
             if mw.entity.held:
@@ -860,6 +904,7 @@ class Replication:
             rep.members = members
         else:
             rep.va, rep.nva, rep.wait, rep.transfer, rep.other = source.times()
+            rep.cost = list(source.cost)
             rep.attrs = dict(source.attrs)
         if crit in ('Sum', 'Product'):
             keys = set().union(*(m.attrs.keys() for m in members))
@@ -883,6 +928,7 @@ class Replication:
                 m.wait += e.wait
                 m.transfer += e.transfer
                 m.other += e.other
+                m.cost = [a + b for a, b in zip(m.cost, e.cost)]
                 if not c['retain']:
                     m.attrs = dict(e.attrs)
                 self._etype(m.type).wip.add(self.env.now, 1)
@@ -902,6 +948,7 @@ class Replication:
             d.attrs = dict(e.attrs)
             d.picture = e.picture
             d.va, d.nva, d.wait, d.transfer, d.other = e.times()
+            d.cost = list(e.cost)
             self._log(d, 'duplicate', node.id, original=f'e{e.serial}', type=d.type)
             self.env.process(self._flow(d, dup_target))
         return e, self._next(node, 'original')
@@ -922,7 +969,7 @@ class Replication:
             q = self.queues[node.c['queue'].key]
             w = q.head(self._attr_for_rank)
             if w is not None and self._eval(node.c['cond'], w.entity, node, 'Condition') != 0:
-                w.entity.wait += q.remove(w, self.env.now)
+                self._accrue(w.entity, 'Wait', q.remove(w, self.env.now))
                 w.event.succeed()
                 released = True
         if released:
@@ -958,7 +1005,7 @@ class Replication:
                 if n >= min(limit, hold_limit):
                     break
                 if w.group == value:
-                    w.entity.wait += q.remove(w, self.env.now)
+                    self._accrue(w.entity, 'Wait', q.remove(w, self.env.now))
                     w.event.succeed()
                     n += 1
         self._log(e, 'signal', node.id, value=value)
@@ -996,7 +1043,7 @@ class Replication:
                 if group is None:
                     return
             for q, w in zip(qs, group):
-                w.entity.wait += q.remove(w, self.env.now)
+                self._accrue(w.entity, 'Wait', q.remove(w, self.env.now))
                 w.event.succeed()
 
     def _failure(self, res: ResourceState, f: Any, rule: str) -> Generator:
@@ -1106,7 +1153,7 @@ class Replication:
         self._log(e, 'route', node.id, to=self.cm.station_names.get(dest, dest), duration=t)
         if t > 0:
             yield self.env.timeout(t)
-        e.transfer += t
+        self._accrue(e, 'Transfer', t)
         e.station = dest
         return self._station_node(dest, node)
 
@@ -1167,7 +1214,7 @@ class Replication:
             unit.busy = True
             ts.last_index = unit.index
             ts.busy.add(self.env.now, 1)
-            e.wait += w.queue.remove(w, self.env.now)
+            self._accrue(e, 'Wait', w.queue.remove(w, self.env.now))
             e.unit = unit
             self.env.process(self._move_empty(ts, unit, w, node))
 
@@ -1176,7 +1223,7 @@ class Replication:
         t = self._distance(ts, unit.location, e.station, node) / ts.spec.velocity
         if t > 0:
             yield self.env.timeout(t)
-        e.wait += t
+        self._accrue(e, 'Wait', t)
         unit.location = e.station
         self._log(e, 'allocate', node.id, transporter=ts.spec.name, unit=unit.index + 1)
         w.event.succeed()
@@ -1193,7 +1240,7 @@ class Replication:
         self._log(e, 'transport', node.id, to=self.cm.station_names.get(dest, dest), duration=t)
         if t > 0:
             yield self.env.timeout(t)
-        e.transfer += t
+        self._accrue(e, 'Transfer', t)
         unit.location = dest
         e.station = dest
         return self._station_node(dest, node)
@@ -1252,7 +1299,7 @@ class Replication:
             cs.slots.append(slot)
             cs.cells.update(self.env.now, len(cs.occ))
             cs.waiting.remove(w)
-            w.entity.wait += w.queue.remove(w, self.env.now)
+            self._accrue(w.entity, 'Wait', w.queue.remove(w, self.env.now))
             w.entity.slot = slot
             w.event.succeed()
 
@@ -1276,7 +1323,7 @@ class Replication:
             slot.moving, slot.dest, slot.event = True, dest, self.env.event()
             self._kick(cs)
             yield slot.event
-        e.transfer += self.env.now - start
+        self._accrue(e, 'Transfer', self.env.now - start)
         e.station = dest
         return self._station_node(dest, node)
 
@@ -1479,6 +1526,12 @@ class Replication:
         out['system']['System'] = {
             'NumberOut': sum(st.number_out.value for st in self.entity_stats.values()),
         }
+        costing = cm.costing
+        if costing:
+            for name, st in self.entity_stats.items():
+                if name in out['entities']:
+                    for i, key in enumerate((*COST_KEYS, 'TotalCost')):
+                        out['entities'][name][key] = _tally_mean(st.costs[i])
         for nid, ps in self.process_stats.items():
             out['processes'][cm.nodes[nid].name] = {
                 'VATimePerEntity': _tally_mean(ps.va), 'NVATimePerEntity': _tally_mean(ps.nva),
@@ -1504,6 +1557,23 @@ class Replication:
             }
             if r.spec.failures:
                 out['resources'][r.spec.name]['FractionFailed'] = r.tp_failed.mean(t)
+            if costing:
+                hours = max(0.0, t - r.tp_busy.start_time) * self.hours
+                busy_cost = busy * hours * r.spec.busy_cost
+                idle_cost = 0.0 if infinite else max(0.0, sched - busy) * hours * r.spec.idle_cost
+                use_cost = r.seized.value * r.spec.use_cost
+                out['resources'][r.spec.name].update({
+                    'BusyCost': busy_cost, 'IdleCost': idle_cost, 'UsageCost': use_cost,
+                    'TotalCost': busy_cost + idle_cost + use_cost,
+                })
+        if costing:
+            resource_cost = sum(v['TotalCost'] for v in out['resources'].values())
+            out['system']['System'].update({
+                'TotalCost': self.sys_holding + resource_cost,
+                'EntityCost': self.sys_holding,
+                'ResourceCost': resource_cost,
+                **{key: self.sys_cost[i] for i, key in enumerate(COST_KEYS)},
+            })
         for key, tally in self.tallies.items():
             out['tallies'][self.tally_names.get(key, key)] = {
                 'Average': _tally_mean(tally), 'Minimum': tally.minimum if tally.n else None,
