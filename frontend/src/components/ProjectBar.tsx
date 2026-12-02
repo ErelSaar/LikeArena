@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
 import { useUIStore, type DataTab } from '../store/uiStore';
+import { useModelStore } from '../store/modelStore';
+import { submodelTree } from '../modules/submodels';
+import * as cmd from '../commands';
 import type { ModuleType } from '../modules/types';
 
 interface ModuleItem {
@@ -174,6 +177,32 @@ function DataItem({ name }: { name: DataTab }) {
   );
 }
 
+/** Arena Navigate panel: the Top-Level and the submodels (click to show a level). */
+function NavigatePanel() {
+  const model = useModelStore(s => s.model);
+  const current = useModelStore(s => s.currentSubmodel);
+  const tree = submodelTree(model);
+  const item = (id: string | null, label: string, depth: number) => (
+    <div key={id ?? 'top'} role="treeitem" aria-selected={current === id} className="module-palette-item"
+      onClick={() => cmd.openSubmodelLevel(id)} title={id ? `Open ${label}` : 'Show the Top-Level'}
+      style={{ paddingLeft: 8 + depth * 12, fontSize: 11, background: current === id ? '#000080' : undefined,
+        color: current === id ? 'white' : undefined }}>
+      {id ? '▣ ' : '⌂ '}{label}
+    </div>
+  );
+  return (
+    <div role="tree" aria-label="Navigate">
+      {item(null, 'Top-Level', 0)}
+      {tree.map(([n, depth]) => item(n.id, n.config.name, depth + 1))}
+      {!tree.length && (
+        <div style={{ fontSize: 10, color: '#666', padding: '2px 8px 4px' }}>
+          No submodels. Select modules and use Object &gt; Submodel: Create from Selection.
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ProjectBar() {
   return (
     <div style={{
@@ -204,6 +233,10 @@ export default function ProjectBar() {
         {PROCESS_MODULES.map(item => <DraggableModuleItem key={item.type} item={item} />)}
         <div style={{ borderTop: '1px solid var(--chrome-border)', margin: '2px 6px' }} />
         {PROCESS_DATA.map(name => <DataItem key={name} name={name} />)}
+      </PanelSection>
+
+      <PanelSection title="Navigate" defaultOpen={false}>
+        <NavigatePanel />
       </PanelSection>
     </div>
   );

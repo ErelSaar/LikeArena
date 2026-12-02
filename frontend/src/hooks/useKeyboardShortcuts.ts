@@ -3,7 +3,6 @@ import { useUIStore } from '../store/uiStore';
 import { useModelStore, isRunLocked } from '../store/modelStore';
 import { useRunStore } from '../store/runStore';
 import * as cmd from '../commands';
-import { setViewport } from '../editor/viewportBridge';
 import { helpTopicForDialog, topicForModule } from '../help/helpTopics';
 
 /** True when the key event should be left to a text field (native undo, typing). */
@@ -78,7 +77,7 @@ export function handleShortcut(e: KeyboardEvent): boolean {
     const view = (useModelStore.getState().model.views ?? []).find(v => v.key === e.key.toLowerCase());
     if (view) {
       e.preventDefault();
-      setViewport(view);
+      cmd.showNamedView(view);
       ui.setStatusMessage(`View: ${view.name}`);
       return true;
     }

@@ -16,12 +16,15 @@ import AssignNode from './nodes/AssignNode';
 import RecordNode from './nodes/RecordNode';
 import AnnotationNode from './nodes/AnnotationNode';
 import TransferNode from './nodes/TransferNode';
+import SubmodelNode from './nodes/SubmodelNode';
+import SubmodelPortNode from './nodes/SubmodelPortNode';
+import { descendants, levelOf, levelPath, levelView } from '../modules/submodels';
 
 import { useModelStore } from '../store/modelStore';
 import { useUIStore } from '../store/uiStore';
 import type { ModuleType } from '../modules/types';
 import MenuList, { type MenuItem } from '../components/MenuList';
-import { connectionProblem, DRAW_TYPES } from '../modules/exits';
+import { connectionProblem, DRAW_TYPES, hasEntry } from '../modules/exits';
 import AnimationLayer from '../animation/AnimationLayer';
 import { registerViewport } from './viewportBridge';
 import { useRunStore } from '../store/runStore';
@@ -66,6 +69,8 @@ const nodeTypes = {
   Box: AnnotationNode,
   Ellipse: AnnotationNode,
   Text: AnnotationNode,
+  Submodel: SubmodelNode,
+  SubmodelPort: SubmodelPortNode,
 };
 
 const EDGE_MARKER = { type: 'arrowclosed' as const, width: 12, height: 12 };
@@ -77,8 +82,11 @@ interface ContextMenuState {
 }
 
 export default function FlowchartView() {
-  const nodes = useModelStore(s => s.model.nodes);
-  const edges = useModelStore(s => s.model.edges);
+  const model = useModelStore(s => s.model);
+  const currentSubmodel = useModelStore(s => s.currentSubmodel);
+  // Only the level shown (Top-Level or one Submodel): see modules/submodels.ts.
+  const view = useMemo(() => levelView(model, currentSubmodel), [model, currentSubmodel]);
+  const nodes = view.nodes;
   const selectedNodeIds = useModelStore(s => s.selectedNodeIds);
   const selectedEdgeIds = useModelStore(s => s.selectedEdgeIds);
   const hasClipboard = useModelStore(s => !!s.clipboard?.nodes.length);
@@ -110,32 +118,43 @@ export default function FlowchartView() {
   // without `selected`, clicks never "stick" and Delete has nothing to delete.
   const flowNodes = useMemo<Node[]>(() => {
     const sel = new Set(selectedNodeIds);
-    return nodes.map(n => ({
+    const modules: Node[] = nodes.map(n => ({
       id: n.id,
       type: n.type,
       position: n.position,
-      data: { config: n.config },
+      data: n.type === 'Submodel'
+        ? { config: n.config, count: [...descendants(model, n.id)].filter(id => model.nodes.find(x => x.id === id)?.type !== 'Submodel').length }
+        : { config: n.config },
       selected: sel.has(n.id),
       // Drawings sit behind the flowchart; Bring to Front / Send to Back change it.
       zIndex: (n.config as { z?: number }).z ?? (DRAW_TYPES.has(n.type) ? -10 : 0),
     }));
-  }, [nodes, selectedNodeIds]);
+    const ports: Node[] = view.ports.map(p => ({
+      id: p.id, type: 'SubmodelPort', position: p.position, data: { kind: p.kind, label: p.label, moduleId: p.moduleId },
+      selectable: false, draggable: false, connectable: false,
+      // React Flow ignores the pointer on a node that can be neither selected nor dragged, and zooms the canvas
+      // on a double-click outside a draggable node ('nopan'); a marker is double-clicked to follow it
+      style: { pointerEvents: 'all' }, className: 'nopan',
+    }));
+    return [...modules, ...ports];
+  }, [nodes, view.ports, model, selectedNodeIds]);
 
   const flowEdges = useMemo<Edge[]>(() => {
     const sel = new Set(selectedEdgeIds);
-    return edges.map(e => ({
+    const labels = new Map(model.edges.map(e => [e.id, e.label]));
+    return view.edges.map(e => ({
       id: e.id,
       source: e.source,
       target: e.target,
       sourceHandle: e.sourceHandle,
       targetHandle: e.targetHandle,
-      label: e.label,
+      label: labels.get(e.id),
       type: 'smoothstep',
       markerEnd: EDGE_MARKER,
       selected: sel.has(e.id),
       style: sel.has(e.id) ? { stroke: '#0078d4', strokeWidth: 2 } : undefined,
     }));
-  }, [edges, selectedEdgeIds]);
+  }, [view.edges, model.edges, selectedEdgeIds]);
 
   const onNodesChange = useCallback((changes: NodeChangeset<Node>) => {
     const store = useModelStore.getState();
@@ -148,7 +167,7 @@ export default function FlowchartView() {
       store.applySelectionChanges('node', sel);
       const picked = sel.find(c => c.selected);
       const n = picked && store.model.nodes.find(x => x.id === picked.id);
-      if (n) useUIStore.getState().setActiveSpreadsheetTab(n.type);
+      if (n && n.type !== 'Submodel') useUIStore.getState().setActiveSpreadsheetTab(n.type);
     }
     // 'remove' changes are not produced: deletion is handled by our own
     // keyboard shortcut so that it is a single undoable step.
@@ -161,6 +180,15 @@ export default function FlowchartView() {
 
   const onConnect = useCallback((connection: Connection) => {
     if (!connection.source || !connection.target) return;
+    const m = useModelStore.getState().model;
+    if ([connection.source, connection.target].some(id => m.nodes.find(n => n.id === id)?.type === 'Submodel')) {
+      // Which module inside the Submodel is meant: asked in a dialog (SubmodelConnectDialog).
+      useUIStore.getState().setSubmodelConnect({
+        source: connection.source, sourceHandle: connection.sourceHandle ?? 'out',
+        target: connection.target, targetHandle: connection.targetHandle ?? 'in',
+      });
+      return;
+    }
     const problem = useModelStore.getState().addEdge({
       source: connection.source,
       target: connection.target,
@@ -171,8 +199,17 @@ export default function FlowchartView() {
   }, []);
 
   // Arena connection rules, checked while dragging so invalid targets are not offered.
-  const isValidConnection = useCallback((c: Connection | Edge) =>
-    !connectionProblem(useModelStore.getState().model, { source: c.source, target: c.target, sourceHandle: c.sourceHandle }), []);
+  const isValidConnection = useCallback((c: Connection | Edge) => {
+    const m = useModelStore.getState().model;
+    const isSub = (id: string) => m.nodes.find(n => n.id === id)?.type === 'Submodel';
+    if (isSub(c.source) || isSub(c.target)) {
+      // The dialog picks the module inside; here: not to itself, into something with an entry, from a free exit.
+      const tgt = m.nodes.find(n => n.id === c.target);
+      const exitFree = isSub(c.source) || !m.edges.some(e => e.source === c.source && e.sourceHandle === (c.sourceHandle ?? 'out'));
+      return c.source !== c.target && exitFree && (isSub(c.target) || (!!tgt && hasEntry(tgt.type)));
+    }
+    return !connectionProblem(m, { source: c.source, target: c.target, sourceHandle: c.sourceHandle });
+  }, []);
 
   const onDragGestureStart = useCallback(() => useModelStore.getState().beginTransaction(), []);
   const onDragGestureStop = useCallback((_e: unknown, _n: unknown, dragged?: Node[]) => {
@@ -186,10 +223,14 @@ export default function FlowchartView() {
 
   // Clicking a module shows all modules of its type in the spreadsheet (Arena).
   const onNodeClick = useCallback((_event: React.MouseEvent, node: Node) => {
+    if (node.type === 'Submodel' || node.type === 'SubmodelPort') return;
     useUIStore.getState().setActiveSpreadsheetTab(node.type as ModuleType);
   }, []);
 
   const onNodeDoubleClick = useCallback((_event: React.MouseEvent, node: Node) => {
+    // Submodels can be opened and markers followed during a run too (viewing only).
+    if (node.type === 'Submodel') { cmd.openSubmodel(node.id); return; }
+    if (node.type === 'SubmodelPort') { useUIStore.getState().focusModule(String(node.data.moduleId)); return; }
     if (useRunStore.getState().status === 'animating' || useRunStore.getState().status === 'paused') return;
     cmd.openProperties(node.id);
   }, []);
@@ -231,11 +272,31 @@ export default function FlowchartView() {
   const { setCenter, getZoom } = useReactFlow();
   useEffect(() => {
     if (!focusRequest) return;
-    const n = useModelStore.getState().model.nodes.find(x => x.id === focusRequest.nodeId);
+    const store = useModelStore.getState();
+    const n = store.model.nodes.find(x => x.id === focusRequest.nodeId);
     if (!n) return;
-    useModelStore.getState().setSelection([n.id], []);
-    setCenter(n.position.x + 50, n.position.y + 30, { zoom: Math.max(getZoom(), 1), duration: 300 });
+    const center = () => setCenter(n.position.x + 50, n.position.y + 30, { zoom: Math.max(getZoom(), 1), duration: 300 });
+    if (levelOf(n) !== store.currentSubmodel) {
+      // A module in another submodel: show its level first (after that level is framed).
+      store.openSubmodel(levelOf(n));
+      useModelStore.getState().setSelection([n.id], []);
+      const t = setTimeout(center, 80);
+      return () => clearTimeout(t);
+    }
+    store.setSelection([n.id], []);
+    center();
   }, [focusRequest, setCenter, getZoom]);
+
+  // Opening or closing a submodel frames its contents.
+  const firstLevel = useRef(true);
+  useEffect(() => {
+    if (firstLevel.current) { firstLevel.current = false; return; }
+    const id = requestAnimationFrame(() => {
+      if (levelView(useModelStore.getState().model, currentSubmodel).nodes.length) fitView({ padding: 0.15, maxZoom: 1 });
+      else setViewport({ x: 0, y: 0, zoom: 1 });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [currentSubmodel, fitView, setViewport]);
 
   // When a document is opened (or a new one started), frame it like Arena:
   // fit the model on screen but never zoom in past 100%.
@@ -285,8 +346,14 @@ export default function FlowchartView() {
     };
   }, [menu]);
 
+  const selectedSubmodel = selectedNodeIds.length === 1 && model.nodes.find(n => n.id === selectedNodeIds[0])?.type === 'Submodel';
   const menuItems: MenuItem[] = menu?.target === 'node' ? [
+    ...(selectedSubmodel ? [
+      { label: 'Open Submodel', action: () => cmd.openSubmodel() },
+      { label: 'Ungroup Submodel', action: () => cmd.ungroupSubmodel() },
+    ] : []),
     { label: 'Properties...', action: () => cmd.openProperties() },
+    { label: 'Create Submodel from Selection', action: cmd.createSubmodel },
     { separator: true },
     { label: 'Cut', shortcut: shortcut('X'), action: cmd.cut },
     { label: 'Copy', shortcut: shortcut('C'), action: cmd.copy },
@@ -299,7 +366,9 @@ export default function FlowchartView() {
   ] : [
     { label: 'Paste', shortcut: shortcut('V'), action: cmd.paste, disabled: !hasClipboard },
     { label: 'Select All', shortcut: shortcut('A'), action: cmd.selectAll, disabled: nodes.length === 0 },
+    ...(currentSubmodel ? [{ separator: true } as MenuItem, { label: 'Close Submodel', action: cmd.closeSubmodel }] : []),
   ];
+  const path = currentSubmodel ? levelPath(model, currentSubmodel) : [];
 
   return (
     <div
@@ -359,6 +428,23 @@ export default function FlowchartView() {
           maskColor="rgba(200,200,200,0.4)"
         />
       </ReactFlow>
+      {currentSubmodel && (
+        <nav aria-label="Submodel path" data-testid="submodel-path"
+          style={{ position: 'absolute', top: 6, left: 8, zIndex: 20, display: 'flex', alignItems: 'center', gap: 4, fontSize: 11,
+            background: '#f4f1fb', border: '1px solid #4b3f72', padding: '2px 6px', boxShadow: '1px 1px 3px rgba(0,0,0,0.15)' }}>
+          <button type="button" className="report-link" onClick={() => cmd.openSubmodelLevel(null)}>Top-Level</button>
+          {path.map((p, i) => (
+            <span key={p.id}>
+              {' › '}
+              {i < path.length - 1
+                ? <button type="button" className="report-link" onClick={() => cmd.openSubmodelLevel(p.id)}>{p.config.name}</button>
+                : <b>{p.config.name}</b>}
+            </span>
+          ))}
+          <button type="button" className="dialog-btn" style={{ marginLeft: 8, fontSize: 10, padding: '0 6px', minWidth: 0 }}
+            onClick={cmd.closeSubmodel}>Close Submodel</button>
+        </nav>
+      )}
       {menu && (
         <MenuList
           items={menuItems}

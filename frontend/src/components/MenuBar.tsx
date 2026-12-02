@@ -20,6 +20,9 @@ export default function MenuBar() {
   const nodeCount = useModelStore(s => s.model.nodes.length);
   const hasSelection = useModelStore(s => s.selectedNodeIds.length > 0);
   const multi = useModelStore(s => s.selectedNodeIds.length > 1);
+  const currentSubmodel = useModelStore(s => s.currentSubmodel);
+  const selectedSubmodel = useModelStore(s => s.selectedNodeIds.length === 1
+    && s.model.nodes.some(n => n.id === s.selectedNodeIds[0] && n.type === 'Submodel'));
   const hasAnySelection = useModelStore(s => s.selectedNodeIds.length + s.selectedEdgeIds.length > 0);
   const hasClipboard = useModelStore(s => !!s.clipboard?.nodes.length);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -113,6 +116,11 @@ export default function MenuBar() {
         { label: 'Properties...', shortcut: 'Alt+Enter', action: () => cmd.openProperties(), disabled: !hasSelection },
         { separator: true },
         { label: 'Auto-Connect', checked: ui.autoConnect, action: () => ui.setAutoConnect(!ui.autoConnect) },
+        { separator: true },
+        { label: 'Submodel: Create from Selection', action: cmd.createSubmodel, disabled: !hasSelection || inRun },
+        { label: 'Submodel: Open', action: () => cmd.openSubmodel(), disabled: !selectedSubmodel },
+        { label: 'Submodel: Close', action: cmd.closeSubmodel, disabled: !currentSubmodel },
+        { label: 'Submodel: Ungroup', action: () => cmd.ungroupSubmodel(), disabled: !selectedSubmodel || inRun },
       ],
     },
     {

@@ -34,7 +34,8 @@ export interface ParsedModelFile {
 const MODULE_TYPES = ['Create', 'Dispose', 'Process', 'Decide', 'Batch', 'Separate', 'Assign', 'Record',
   'Station', 'Route', 'Request', 'Transport', 'Free', 'Access', 'Convey', 'Exit', 'Start', 'Stop', 'ReadWrite',
   'Hold', 'Signal', 'Seize', 'Delay', 'Release', 'Match',
-  'Clock', 'Date', 'Variable', 'Level', 'Plot', 'Histogram', 'AnimQueue', 'AnimResource', 'Line', 'Box', 'Ellipse', 'Text'] as const;
+  'Clock', 'Date', 'Variable', 'Level', 'Plot', 'Histogram', 'AnimQueue', 'AnimResource', 'Line', 'Box', 'Ellipse', 'Text',
+  'Submodel'] as const;
 
 const DEFAULT_CONFIG = (type: ModuleType): ModuleConfig => defaultConfigFor(type);
 
@@ -44,6 +45,7 @@ const nodeSchema = z.object({
   position: z.object({ x: z.number(), y: z.number() }),
   config: z.looseObject({ name: z.string().min(1, 'module name must not be empty') }),
   label: z.string().optional(),
+  submodel: z.string().optional(),
 });
 
 const edgeSchema = z.object({
@@ -74,6 +76,7 @@ const modelSchema = z.object({
   }).optional(),
   views: z.array(z.object({
     name: z.string(), key: z.string().length(1), x: z.number(), y: z.number(), zoom: z.number().positive(),
+    submodel: z.string().nullish(),
   })).optional(),
   dataModules: z.object({
     entities: z.array(namedRow).optional(),
@@ -184,7 +187,16 @@ export function parseModelFile(text: string): ParsedModelFile {
     position: n.position,
     config: { ...DEFAULT_CONFIG(n.type), ...n.config } as ModuleConfig,
     ...(n.label !== undefined ? { label: n.label } : {}),
+    ...(n.submodel !== undefined ? { submodel: n.submodel } : {}),
   }));
+  // A module in a Submodel that does not exist is put on the Top-Level.
+  const submodelIds = new Set(nodes.filter(n => n.type === 'Submodel').map(n => n.id));
+  for (const n of nodes) {
+    if (n.submodel !== undefined && (!submodelIds.has(n.submodel) || n.submodel === n.id)) {
+      warnings.push(`Moved ${n.config.name} to the Top-Level: its submodel is missing.`);
+      delete n.submodel;
+    }
+  }
 
   const edges: ArenaEdge[] = [];
   const edgeIds = new Set<string>();

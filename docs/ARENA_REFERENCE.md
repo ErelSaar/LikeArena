@@ -312,4 +312,17 @@ in sections, OK/Cancel/Help buttons.
     number: parked side by side at their station, moving empty to the requesting entity and moving loaded with it.
     A transporter whose stations have no Station module is not drawn. Conveyor cells and accumulation are not
     drawn; entities on a conveyor move at their own pace between the stations.
-
+55. Resource states (StateSet): a StateSet links each state name to Idle, Busy, Failed or Inactive, to a Failure
+    (the state while that failure is active) or to nothing (a state set by a Seize module's Resource State while
+    the resource is seized). Arena's other autostates and the Assign of a resource state (STATE(...)) are not
+    supported. The Frequencies report (percent of time, occurrences, average time per state, after the warm-up)
+    is given for every resource: one without a StateSet is reported in Idle and Busy, plus Failed and Inactive
+    when it can be in them. Arena reports Frequencies only for resources with a StateSet, or for the expressions
+    of a Statistic module of type Frequency (not supported). A state left after no time is not an occurrence.
+56. Submodels group modules under one shape on the flowchart (Object > Submodel, Navigate panel, the path above the
+    flowchart). They only change what the canvas shows: connections stay between the modules themselves, so the
+    model run is the same as without them. Arena connects a submodel through entry and exit points drawn inside
+    it; LikeArena draws a connection that leaves a level as a "To ..." / "From ..." marker on that level and as a
+    connection to the Submodel's shape on the level above. A connection drawn to or from a Submodel's shape opens
+    "Connect through a Submodel", which asks which module inside is meant. The run animation shows the level shown;
+    moves into or out of a submodel go to its shape. Named Views keep their level.

@@ -3,8 +3,9 @@
 ## CURRENT CHECKPOINT
 Upgrade plan in docs/UPGRADE_SPEC.md: ALL phases (A-G) COMPLETE (2026-12-02).
 Course booklet coverage: docs/BOOKLET_COVERAGE.md — every exercise supported, incl. animation.
-Arena comparison: docs/ARENA_COMPARISON.md. Items 1-9 and 11 DONE (2026-12-02).
-NEXT: remaining comparison items 10 (resource StateSets) and 12 (Submodels), when the user chooses.
+Arena comparison: docs/ARENA_COMPARISON.md. ALL items 1-12 DONE (2026-12-02).
+NEXT: the browser-only upgrades listed in docs/ARENA_COMPARISON.md (share links, results on the canvas, live
+Check Model, run comparison), when the user chooses.
 
 Both servers running:
 - Frontend: http://localhost:5173
@@ -84,6 +85,21 @@ Both servers running:
 - [x] Engine logs frm on route / transport / convey (+ conveyor) and 'vehicle' events (park, empty, loaded moves)
 - [x] AnimationLayer: Segment (thick) and Distance (dashed) lines, conveyed entities follow segments, Truck units
 - [x] Tests: 194 pytest, 111 Vitest, 57 Playwright
+
+## Arena comparison item 10 — resource StateSets (COMPLETE)
+- [x] StateSet data module (states linked to Idle / Busy / Failed / Inactive, a Failure, or none = set by Seize)
+- [x] Resource StateSet Name, Seize Resource State; Check Model checks sets, links and Seize states
+- [x] Engine: named state per resource, percent / occurrences / average time after warm-up -> 'frequencies'
+- [x] Report section Frequencies — Resource States; animation shows the named state
+- [x] Tests: 199 pytest (test_states.py), Vitest stateSets / playback / reportData, Playwright StateSet sheet + report
+
+## Arena comparison item 12 — Submodels (COMPLETE)
+- [x] node.submodel = id of its Submodel node; frontend/src/modules/submodels.ts (levelView, shownAt, ...)
+- [x] Canvas shows one level: connections to the Submodel's shape, To / From markers (double-click = go there)
+- [x] Create from Selection / Open / Close / Ungroup (Object menu, right-click), path above the flowchart,
+      Navigate panel, Connect through a Submodel dialog; delete / copy / paste take the contents along
+- [x] Animation per level, Named Views keep their level, Help topic; backend ignores Submodel nodes
+- [x] Tests: 199 pytest, 121 Vitest, 61 Playwright (submodels.spec.ts)
 
 ## Arena comparison item 11 — help and booklet examples (COMPLETE)
 - [x] 6 examples in frontend/public/examples (index: frontend/src/help/examples.json) with the booklet's data:

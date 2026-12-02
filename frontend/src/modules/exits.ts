@@ -26,7 +26,7 @@ export const DRAW_TYPES = new Set<ModuleType>(['Line', 'Box', 'Ellipse', 'Text']
 export const isAnnotation = (type: ModuleType) => ANNOTATION_TYPES.has(type);
 
 export function exitsOf(node: Pick<ArenaNode, 'type' | 'config'>): ExitDef[] {
-  if (isAnnotation(node.type)) return [];
+  if (isAnnotation(node.type) || node.type === 'Submodel') return [];
   switch (node.type) {
     case 'Dispose': return [];
     // Route / Transport / Convey send the entity to a Station module, not along a connection.
@@ -45,13 +45,13 @@ export function matchCount(config: unknown): number {
 
 /** Entry points: Match has one per matched queue; Create has none. */
 export function entriesOf(node: Pick<ArenaNode, 'type' | 'config'>): ExitDef[] {
-  if (node.type === 'Create' || isAnnotation(node.type)) return [];
+  if (node.type === 'Create' || node.type === 'Submodel' || isAnnotation(node.type)) return [];
   if (node.type === 'Match') return Array.from({ length: matchCount(node.config) }, (_, i) => ({ id: `in${i + 1}`, label: `${i + 1}` }));
   return [{ id: 'in', label: 'Entry' }];
 }
 
 export function hasEntry(type: ModuleType): boolean {
-  return type !== 'Create' && !isAnnotation(type);
+  return type !== 'Create' && type !== 'Submodel' && !isAnnotation(type);
 }
 
 /** Canvas size of a module, used for Arrange (align / distribute). */
@@ -60,6 +60,7 @@ export function nodeSize(node: Pick<ArenaNode, 'type' | 'config'>): { width: num
     const c = node.config as { width?: number; height?: number };
     return { width: c.width ?? 100, height: c.height ?? 40 };
   }
+  if (node.type === 'Submodel') return { width: 120, height: 70 };
   if (node.type === 'Match') return { width: 100, height: Math.max(60, 16 * matchCount(node.config) + 12) };
   if (node.type === 'Decide') {
     const n = exitsOf(node).length;

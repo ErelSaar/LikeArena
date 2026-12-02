@@ -11,6 +11,7 @@ import { connectionProblem, entriesOf, exitsOf, firstFreeExit, nodeSize } from '
 import type { ProcessConfig, CreateConfig, BatchConfig, ResourceData, QueueData } from '../modules/types';
 import type { DataKind } from '../modules/references';
 import { useRunStore } from './runStore';
+import { levelOf, withDescendants, type Level } from '../modules/submodels';
 
 // ---------------------------------------------------------------------------
 // History model
@@ -66,6 +67,15 @@ interface ModelState {
   beginTransaction: () => void;
   applyTransient: (recipe: (draft: Draft<ArenaModel>) => void) => void;
   endTransaction: (label: string) => void;
+
+  /** Level shown on the canvas: a Submodel's id, or null for the Top-Level (not saved, not undone). */
+  currentSubmodel: Level;
+  /** Shows a Submodel's contents (null = Top-Level). */
+  openSubmodel: (id: Level) => void;
+  /** Puts the selected modules into a new Submodel on the current level; returns its id. */
+  createSubmodel: () => string | null;
+  /** Moves a Submodel's contents to its parent level and removes the Submodel. */
+  ungroupSubmodel: (id: string) => void;
 
   // Flowchart
   /** Adds a module; with `connectFrom` it is connected in the same undo step (Auto-Connect). */
@@ -235,7 +245,13 @@ function freshDocumentState(model: ArenaModel, fileName: string | null) {
     selectedEdgeIds: [] as string[],
     pasteCount: 0,
     txBase: null,
+    currentSubmodel: null as Level,
   };
+}
+
+/** The level if its Submodel still exists, otherwise the Top-Level. */
+function validLevel(model: ArenaModel, level: Level): Level {
+  return level && model.nodes.some(n => n.id === level && n.type === 'Submodel') ? level : null;
 }
 
 export const useModelStore = create<ModelState>()((set, get) => {
@@ -249,16 +265,22 @@ export const useModelStore = create<ModelState>()((set, get) => {
     const offset = PASTE_OFFSET * (s.pasteCount + 1);
     const idMap = new Map<string, string>();
     const taken = s.model.nodes.map(n => n.config.name);
+    for (const n of clip.nodes) idMap.set(n.id, uuidv4());
     const newNodes: ArenaNode[] = clip.nodes.map(n => {
-      const id = uuidv4();
-      idMap.set(n.id, id);
+      const id = idMap.get(n.id)!;
       const name = uniqueCopyName(n.config.name, taken);
       taken.push(name);
+      // Modules copied with their Submodel stay in (the copy of) it; the others land on the current level.
+      const inCopied = n.submodel !== undefined && idMap.has(n.submodel);
+      const { submodel: _old, ...rest } = n;
+      void _old;
+      const submodel = inCopied ? idMap.get(n.submodel!) : s.currentSubmodel ?? undefined;
       return {
-        ...n,
+        ...rest,
         id,
-        position: { x: n.position.x + offset, y: n.position.y + offset },
+        position: inCopied ? n.position : { x: n.position.x + offset, y: n.position.y + offset },
         config: { ...structuredClone(n.config), name } as ModuleConfig,
+        ...(submodel ? { submodel } : {}),
       };
     });
     const newEdges: ArenaEdge[] = clip.edges.map(e => ({
@@ -282,7 +304,7 @@ export const useModelStore = create<ModelState>()((set, get) => {
   const selectionToClipboard = (): ClipboardData | null => {
     const s = get();
     if (s.selectedNodeIds.length === 0) return null;
-    const ids = new Set(s.selectedNodeIds);
+    const ids = withDescendants(s.model, s.selectedNodeIds);   // a Submodel is copied with its contents
     return {
       nodes: structuredClone(s.model.nodes.filter(n => ids.has(n.id))),
       edges: structuredClone(s.model.edges.filter(e => ids.has(e.source) && ids.has(e.target))),
@@ -332,10 +354,60 @@ export const useModelStore = create<ModelState>()((set, get) => {
       });
     },
 
+    openSubmodel: (id) => set({ currentSubmodel: validLevel(get().model, id), selectedNodeIds: [], selectedEdgeIds: [] }),
+
+    createSubmodel: () => {
+      const s = get();
+      const members = s.model.nodes.filter(n => s.selectedNodeIds.includes(n.id) && levelOf(n) === s.currentSubmodel);
+      if (!members.length) return null;
+      const name = nextNumberedName('Submodel', s.model.nodes.map(n => n.config.name));
+      const left = Math.min(...members.map(n => n.position.x));
+      const right = Math.max(...members.map(n => n.position.x + nodeSize(n).width));
+      const top = Math.min(...members.map(n => n.position.y));
+      const bottom = Math.max(...members.map(n => n.position.y + nodeSize(n).height));
+      const size = nodeSize({ type: 'Submodel', config: { name } });
+      const node: ArenaNode = {
+        id: uuidv4(), type: 'Submodel', config: { name, description: '' },
+        position: { x: Math.round((left + right) / 2 - size.width / 2), y: Math.round((top + bottom) / 2 - size.height / 2) },
+        ...(s.currentSubmodel ? { submodel: s.currentSubmodel } : {}),
+      };
+      const ids = new Set(members.map(n => n.id));
+      get().commit(`Create ${name}`, d => {
+        d.nodes.push(node as Draft<ArenaNode>);
+        for (const n of d.nodes) if (ids.has(n.id)) n.submodel = node.id;
+      });
+      set({ selectedNodeIds: [node.id], selectedEdgeIds: [] });
+      return node.id;
+    },
+
+    ungroupSubmodel: (id) => {
+      const s = get();
+      const sub = s.model.nodes.find(n => n.id === id && n.type === 'Submodel');
+      if (!sub) return;
+      const children = s.model.nodes.filter(n => n.submodel === id);
+      // The contents keep their layout, placed where the Submodel was.
+      const dx = children.length ? sub.position.x - Math.min(...children.map(n => n.position.x)) : 0;
+      const dy = children.length ? sub.position.y - Math.min(...children.map(n => n.position.y)) : 0;
+      const ids = new Set(children.map(n => n.id));
+      get().commit(`Ungroup ${sub.config.name}`, d => {
+        for (const n of d.nodes) {
+          if (!ids.has(n.id)) continue;
+          if (sub.submodel) n.submodel = sub.submodel; else delete n.submodel;
+          n.position = { x: n.position.x + dx, y: n.position.y + dy };
+        }
+        d.nodes = d.nodes.filter(n => n.id !== id);
+      });
+      set({
+        currentSubmodel: validLevel(get().model, s.currentSubmodel === id ? sub.submodel ?? null : s.currentSubmodel),
+        selectedNodeIds: [...ids], selectedEdgeIds: [],
+      });
+    },
+
     addNode: (type, position, connectFrom) => {
       const m = get().model;
       const name = nextNumberedName(type, m.nodes.map(n => n.config.name));
-      const node: ArenaNode = { id: uuidv4(), type, position, config: makeDefaultConfig(type, name) };
+      const level = get().currentSubmodel;
+      const node: ArenaNode = { id: uuidv4(), type, position, config: makeDefaultConfig(type, name), ...(level ? { submodel: level } : {}) };
       const from = connectFrom ? m.nodes.find(n => n.id === connectFrom) : undefined;
       const handle = from && type !== 'Create' ? firstFreeExit(m, from) : null;
       get().commit(`Add ${name}`, d => {
@@ -442,7 +514,8 @@ export const useModelStore = create<ModelState>()((set, get) => {
 
     deleteElements: (nodeIds, edgeIds) => {
       const s = get();
-      const nodeSet = new Set(nodeIds.filter(id => s.model.nodes.some(n => n.id === id)));
+      // Deleting a Submodel deletes its contents.
+      const nodeSet = withDescendants(s.model, nodeIds.filter(id => s.model.nodes.some(n => n.id === id)));
       const edgeSet = new Set(edgeIds.filter(id => s.model.edges.some(e => e.id === id)));
       if (nodeSet.size === 0 && edgeSet.size === 0) return;
       get().commit(describeDelete(nodeSet.size, edgeSet.size), d => {
@@ -494,8 +567,10 @@ export const useModelStore = create<ModelState>()((set, get) => {
     },
 
     selectAll: () => {
-      const m = get().model;
-      set({ selectedNodeIds: m.nodes.map(n => n.id), selectedEdgeIds: m.edges.map(e => e.id) });
+      // Everything on the level shown.
+      const { model: m, currentSubmodel } = get();
+      const ids = new Set(m.nodes.filter(n => levelOf(n) === currentSubmodel).map(n => n.id));
+      set({ selectedNodeIds: [...ids], selectedEdgeIds: m.edges.filter(e => ids.has(e.source) && ids.has(e.target)).map(e => e.id) });
     },
 
     clearSelection: () => set({ selectedNodeIds: [], selectedEdgeIds: [] }),
@@ -511,9 +586,8 @@ export const useModelStore = create<ModelState>()((set, get) => {
       const clip = selectionToClipboard();
       if (!clip) return false;
       set({ clipboard: clip, pasteCount: -1 }); // first paste lands in place
-      const s = get();
       get().commit(`Cut ${plural(clip.nodes.length, 'module')}`, d => {
-        const ids = new Set(s.selectedNodeIds);
+        const ids = new Set(clip.nodes.map(n => n.id));
         d.nodes = d.nodes.filter(n => !ids.has(n.id));
         d.edges = d.edges.filter(e => !ids.has(e.source) && !ids.has(e.target));
       });
@@ -548,6 +622,7 @@ export const useModelStore = create<ModelState>()((set, get) => {
         past: s.past.slice(0, -1),
         future: [...s.future, { model: s.model, label: entry.label }],
         ...pruneSelection(entry.model, s.selectedNodeIds, s.selectedEdgeIds),
+        currentSubmodel: validLevel(entry.model, s.currentSubmodel),
       });
     },
 
@@ -562,6 +637,7 @@ export const useModelStore = create<ModelState>()((set, get) => {
         past: [...s.past, { model: s.model, label: entry.label }],
         future: s.future.slice(0, -1),
         ...pruneSelection(entry.model, s.selectedNodeIds, s.selectedEdgeIds),
+        currentSubmodel: validLevel(entry.model, s.currentSubmodel),
       });
     },
 

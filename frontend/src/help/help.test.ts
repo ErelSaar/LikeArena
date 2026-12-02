@@ -27,7 +27,7 @@ describe('help', () => {
   const MODULES: ModuleType[] = ['Create', 'Dispose', 'Process', 'Decide', 'Batch', 'Separate', 'Assign', 'Record',
     'Station', 'Route', 'Request', 'Transport', 'Free', 'Access', 'Convey', 'Exit', 'Start', 'Stop', 'ReadWrite',
     'Hold', 'Signal', 'Seize', 'Delay', 'Release', 'Match', 'Clock', 'Date', 'Variable', 'Level', 'Plot', 'Histogram',
-    'AnimQueue', 'AnimResource', 'Line', 'Box', 'Ellipse', 'Text'];
+    'AnimQueue', 'AnimResource', 'Line', 'Box', 'Ellipse', 'Text', 'Submodel'];
 
   it('has a topic for every module type', () => {
     for (const m of MODULES) {

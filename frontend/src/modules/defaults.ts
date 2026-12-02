@@ -102,6 +102,7 @@ export const defaultConfigFor = (type: ModuleType): ModuleConfig => {
     case 'Line': return { name: 'Line', orientation: 'Horizontal', stroke: '#333333', strokeWidth: 2, width: 160, height: 20 };
     case 'Box': return { name: 'Box', stroke: '#333333', fill: '#ffffff', strokeWidth: 1, width: 160, height: 100 };
     case 'Ellipse': return { name: 'Ellipse', stroke: '#333333', fill: '#ffffff', strokeWidth: 1, width: 140, height: 90 };
+    case 'Submodel': return { name: 'Submodel', description: '' };
     case 'Text': return { name: 'Text', text: 'Text', fontSize: 14, color: '#000000', width: 120, height: 28 };
   }
 };

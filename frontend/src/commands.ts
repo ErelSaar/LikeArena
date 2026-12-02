@@ -1,12 +1,13 @@
 // Application commands. Menus, toolbars, keyboard shortcuts and context menus
 // all call these, so every entry point behaves identically.
 
-import { useModelStore } from './store/modelStore';
+import { isRunLocked, useModelStore } from './store/modelStore';
 import { useUIStore, type DialogType } from './store/uiStore';
 import { useRunStore, type RunIssue, type SimResults, type SimEvent } from './store/runStore';
 import * as anim from './animation/controller';
 import { viewportApi } from './editor/viewportBridge';
 import { DRAW_TYPES, isAnnotation } from './modules/exits';
+import type { NamedView } from './modules/types';
 import { parseModelFile, serializeModel, suggestedFileName, ModelFileError } from './persistence/modelFile';
 import { exampleTitle, exampleUrl } from './help/examplesIndex';
 import {
@@ -469,3 +470,62 @@ export const zoomOut = () => viewportApi()?.zoomOut();
 export const zoomFit = () => viewportApi()?.fit();
 export const zoomTo = (z: number) => viewportApi()?.zoomTo(z);
 export const openFind = () => ui().openModuleDialog('Find');
+
+// --- Submodels (Object > Submodel) ---------------------------------------------------
+
+
+/** Puts the selected modules into a new Submodel. */
+export function createSubmodel(): void {
+  if (isRunLocked()) { status('The model cannot be edited during a run. Press End to edit.'); return; }
+  const id = model().createSubmodel();
+  const sub = id && model().model.nodes.find(n => n.id === id);
+  status(sub ? `Created ${sub.config.name}. Double-click it to open it.` : 'Select the modules to put into a submodel first.');
+}
+
+/** Shows a Submodel's contents (also during a run, as in Arena). */
+export function openSubmodel(id?: string): void {
+  const target = id ?? model().selectedNodeIds.find(x => model().model.nodes.some(n => n.id === x && n.type === 'Submodel'));
+  if (!target) return;
+  model().openSubmodel(target);
+  const sub = model().model.nodes.find(n => n.id === target);
+  status(`Submodel ${sub?.config.name ?? ''}. Close Submodel (or the path above the flowchart) returns to the level above.`);
+}
+
+/** Back to the level above (Arena: Close Submodel). */
+export function closeSubmodel(): void {
+  const cur = model().currentSubmodel;
+  if (!cur) return;
+  const parent = model().model.nodes.find(n => n.id === cur)?.submodel ?? null;
+  model().openSubmodel(parent);
+  model().setSelection([cur], []);
+  status(parent ? 'Submodel closed.' : 'Top-Level.');
+}
+
+/** Moves the selected Submodel's contents to the level shown and removes it. */
+export function ungroupSubmodel(id?: string): void {
+  if (isRunLocked()) { status('The model cannot be edited during a run. Press End to edit.'); return; }
+  const target = id ?? model().selectedNodeIds.find(x => model().model.nodes.some(n => n.id === x && n.type === 'Submodel'));
+  const sub = target && model().model.nodes.find(n => n.id === target);
+  if (!sub) return;
+  model().ungroupSubmodel(sub.id);
+  status(`Ungrouped ${sub.config.name}.`);
+}
+
+/** Shows a level (Navigate panel, the path above the flowchart): a Submodel, or null for the Top-Level. */
+export function openSubmodelLevel(id: string | null): void {
+  if (id) openSubmodel(id);
+  else { model().openSubmodel(null); status('Top-Level.'); }
+}
+
+/**
+ * Shows a Named View: its level (Top-Level or a Submodel) and its pan / zoom.
+ * A view of a Submodel that no longer exists shows the Top-Level.
+ */
+export function showNamedView(view: NamedView): void {
+  const level = view.submodel && model().model.nodes.some(n => n.id === view.submodel && n.type === 'Submodel') ? view.submodel : null;
+  const vp = { x: view.x, y: view.y, zoom: view.zoom };
+  if (level === model().currentSubmodel) { viewportApi()?.set(vp); return; }
+  model().openSubmodel(level);
+  // after the canvas has framed the new level (FlowchartView), show the saved view
+  setTimeout(() => viewportApi()?.set(vp), 80);
+}

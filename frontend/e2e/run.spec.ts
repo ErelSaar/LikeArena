@@ -133,3 +133,19 @@ test('Category by Replication shows one replication and exports every replicatio
   await report.getByRole('combobox', { name: 'Report' }).selectOption({ label: 'Category Overview' });
   await expect(report.getByRole('row', { name: /Resource 1 0\.8123 0\.0200/ })).toBeVisible();
 });
+
+test('the Frequencies report gives the time in each resource state', async ({ page }) => {
+  const results = structuredClone(RESULTS);
+  (results.results.summary as Record<string, unknown>).frequencies = [
+    { name: 'Machine: Working', stats: { Percent: summaryStat(62.5), Occurrences: summaryStat(12), AverageTime: summaryStat(25) } },
+    { name: 'Machine: Smoking Break', stats: { Percent: summaryStat(12.5), Occurrences: summaryStat(6), AverageTime: summaryStat(10) } },
+  ];
+  await page.route('**/api/simulate', route => route.fulfill({ json: results }));
+  await threeModules(page);
+  await page.keyboard.press('F5');
+  await page.getByTitle('Fast-Forward').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Yes' }).click();
+  const report = page.getByRole('dialog', { name: 'Category Overview' });
+  await expect(report.getByText('Frequencies — Resource States').first()).toBeVisible();
+  await expect(report.getByRole('row', { name: /Machine: Smoking Break 12\.50/ })).toBeVisible();
+});

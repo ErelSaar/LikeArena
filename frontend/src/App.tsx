@@ -11,6 +11,7 @@ import MessageBox from './components/MessageBox';
 import IssuesWindow from './components/IssuesWindow';
 import ReportView from './reports/ReportView';
 import HelpWindow from './help/HelpWindow';
+import SubmodelConnectDialog from './components/dialogs/SubmodelConnectDialog';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { startAutosave, loadRecentFiles } from './persistence/session';
 import { offerRecovery } from './commands';
@@ -179,6 +180,7 @@ export default function App() {
       <StatusBar />
       <DialogManager />
       <ReportView />
+      <SubmodelConnectDialog />
       <HelpWindow />
       <IssuesWindow />
       <MessageBox />

@@ -37,10 +37,28 @@ describe('named views', () => {
     const e = new KeyboardEvent('keydown', { key: 'H', cancelable: true });
     Object.defineProperty(e, 'target', { value: document.body });
     expect(handleShortcut(e)).toBe(true);
-    expect(set).toHaveBeenCalledWith({ name: 'Haifa', key: 'h', x: -100, y: 50, zoom: 1.5 });
+    expect(set).toHaveBeenCalledWith({ x: -100, y: 50, zoom: 1.5 });
     registerViewport(null);
 
     s().undo();
     expect(s().model.views).toBeUndefined();
+  });
+
+  it('of a Submodel show its level, then the saved view', () => {
+    vi.useFakeTimers();
+    const c = s().addNode('Create', { x: 0, y: 0 });
+    s().setSelection([c.id], []);
+    const sub = s().createSubmodel()!;
+    s().commit('Add Named View Inside', d => { d.views = [{ name: 'Inside', key: 'i', x: 5, y: 6, zoom: 2, submodel: sub }]; });
+    const set = vi.fn();
+    registerViewport({ get: () => ({ x: 0, y: 0, zoom: 1 }), set, zoomIn: vi.fn(), zoomOut: vi.fn(), zoomTo: vi.fn(), fit: vi.fn(), center: () => ({ x: 0, y: 0 }) });
+    const e = new KeyboardEvent('keydown', { key: 'i', cancelable: true });
+    Object.defineProperty(e, 'target', { value: document.body });
+    expect(handleShortcut(e)).toBe(true);
+    expect(s().currentSubmodel).toBe(sub);
+    vi.advanceTimersByTime(100);
+    expect(set).toHaveBeenCalledWith({ x: 5, y: 6, zoom: 2 });
+    registerViewport(null);
+    vi.useRealTimers();
   });
 });

@@ -64,6 +64,9 @@ export const TRANSFER_SCHEMA: Partial<Record<ModuleType, FieldDef[]>> = {
     { key: 'signalValue', label: 'Signal Value', kind: 'text', expression: true },
     { key: 'limit', label: 'Limit', kind: 'text', expression: true, help: 'Most entities released from each Hold (empty = all).' },
   ],
+  Submodel: [
+    { key: 'description', label: 'Description', kind: 'text', help: 'Double-click the submodel to see its modules.' },
+  ],
   Seize: [
     { key: 'priority', label: 'Priority', kind: 'select', options: ['High(1)', 'Medium(2)', 'Low(3)'] },
     { key: 'resources', label: 'Resources', kind: 'resources' },

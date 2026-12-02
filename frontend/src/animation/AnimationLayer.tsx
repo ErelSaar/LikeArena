@@ -7,6 +7,7 @@ import { EntityPicture } from './pictures';
 import { nodeSize } from '../modules/exits';
 import { conveyorRoute, conveyorStations, pointAlong, stationNodeIds, transferPaths, type Point } from './paths';
 import type { ArenaNode, EntityData, ProcessResourceEntry } from '../modules/types';
+import { levelOf, shownAt } from '../modules/submodels';
 
 // Arena-style run animation drawn in canvas coordinates: queue lines above
 // modules, entities in service inside them, entities moving between stations,
@@ -14,6 +15,8 @@ import type { ArenaNode, EntityData, ProcessResourceEntry } from '../modules/typ
 // While paused (Step), the module and entity of the last move are highlighted.
 // Conveyor segments and transporter distances are drawn between their Station
 // modules; transporter units (Truck pictures) park at stations and move along them.
+// Only the level shown is animated (Top-Level or an open Submodel): moves to or
+// from a module inside a submodel go to the Submodel's shape on this level.
 
 const PALETTE = ['#1f77b4', '#d62728', '#2ca02c', '#9467bd', '#ff7f0e', '#17becf', '#8c564b', '#e377c2'];
 const MAX_QUEUE = 10;
@@ -38,7 +41,8 @@ function resourceColor(r: AnimResource | undefined): { fill: string; label: stri
 export default function AnimationLayer() {
   const snapshot = useAnimStore(s => s.snapshot);
   const model = useModelStore(s => s.model);
-  const nodes = model.nodes;
+  const level = useModelStore(s => s.currentSubmodel);
+  const nodes = model.nodes.filter(n => levelOf(n) === level);
   const entityTypes = model.dataModules.entities;
   const paused = useRunStore(s => s.status === 'paused');
   if (!snapshot) return null;
@@ -46,6 +50,12 @@ export default function AnimationLayer() {
   const stepModules = new Set(paused ? snapshot.lastEvents.map(e => e.moduleId) : []);
 
   const byId = new Map<string, ArenaNode>(nodes.map(n => [n.id, n]));
+  const allById = new Map<string, ArenaNode>(model.nodes.map(n => [n.id, n]));
+  /** The node on this level that shows a module: itself or the Submodel it is in. */
+  const shown = (id: string): ArenaNode | undefined => {
+    const s = shownAt(model, id, level, allById);
+    return s ? byId.get(s) : undefined;
+  };
   const typeIndex = new Map<string, EntityData>(entityTypes.map(e => [e.name, e]));
   const colors = new Map<string, string>();
   const colorOf = (type: string) => {
@@ -64,15 +74,16 @@ export default function AnimationLayer() {
 
   const stations = stationNodeIds(model);
   const stationPoint = (name: string): Point | null => {
-    const n = byId.get(stations[name.toLowerCase()]);
+    const n = shown(stations[name.toLowerCase()]);
     return n ? center(n) : null;
   };
   const paths = transferPaths(model);
   /** Points an entity passes while travelling (along the conveyor's segments for Convey). */
   const travelPoints = (t: NonNullable<AnimEntity['travel']>): Point[] => {
-    const a = byId.get(t.from), b = byId.get(t.to);
-    if (!a || !b) return [];
-    if (t.conveyor) {
+    const a = shown(t.from), b = shown(t.to);
+    if (!a || !b || a === b) return [];
+    const inside = a.id !== t.from || b.id !== t.to;
+    if (t.conveyor && !inside) {
       const stationOf = (id: string) => Object.keys(stations).find(k => stations[k] === id) ?? '';
       const route = conveyorRoute(conveyorStations(model, t.conveyor), stationOf(t.from), stationOf(t.to));
       const pts = route.map(stationPoint);
@@ -82,7 +93,8 @@ export default function AnimationLayer() {
   };
   const isMoving = (v: (typeof snapshot.vehicles)[number]) => !!v.travel && snapshot.time < v.travel.end;
   const parkedCount = new Map<string, number>();
-  for (const v of snapshot.vehicles) if (!isMoving(v)) parkedCount.set(v.at, (parkedCount.get(v.at) ?? 0) + 1);
+  const parkKey = (v: (typeof snapshot.vehicles)[number]) => shown(v.at)?.id ?? v.at;
+  for (const v of snapshot.vehicles) if (!isMoving(v)) parkedCount.set(parkKey(v), (parkedCount.get(parkKey(v)) ?? 0) + 1);
   const parkedAt = new Map<string, number>();
 
   const glyph = (id: string, x: number, y: number) => {
@@ -98,7 +110,7 @@ export default function AnimationLayer() {
         {/* Conveyor segments (thick) and transporter distances (dashed) between Station modules. */}
         {paths.map(p => {
           const a = stationPoint(p.from), b = stationPoint(p.to);
-          if (!a || !b) return null;
+          if (!a || !b || (a.x === b.x && a.y === b.y)) return null;
           return p.kind === 'conveyor' ? (
             <g key={p.key} data-testid={`path-conveyor-${p.name}`}>
               <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#6d6d6d" strokeOpacity={0.35} strokeWidth={7} strokeLinecap="round" />
@@ -112,18 +124,18 @@ export default function AnimationLayer() {
 
         {/* Transporter units: parked at a station (side by side) or moving between two. */}
         {snapshot.vehicles.map(v => {
-          const at = byId.get(v.at);
+          const at = shown(v.at);
           if (!at) return null;
           let pos: Point;
           const moving = isMoving(v);
           if (moving) {
-            const a = byId.get(v.travel!.from);
+            const a = shown(v.travel!.from);
             pos = a ? pointAlong([center(a), center(at)], travelProgress(v, snapshot.time)) : center(at);
           } else {
-            const k = parkedAt.get(v.at) ?? 0;
-            parkedAt.set(v.at, k + 1);
+            const k = parkedAt.get(at.id) ?? 0;
+            parkedAt.set(at.id, k + 1);
             const c = center(at);
-            pos = { x: c.x + (k - ((parkedCount.get(v.at) ?? 1) - 1) / 2) * VEHICLE_GAP, y: c.y };
+            pos = { x: c.x + (k - ((parkedCount.get(at.id) ?? 1) - 1) / 2) * VEHICLE_GAP, y: c.y };
           }
           const state = moving ? (v.loaded ? 'loaded' : 'moving') : 'parked';
           return (
@@ -136,7 +148,7 @@ export default function AnimationLayer() {
 
         {/* Step: the module of the last move. */}
         {[...stepModules].map(mid => {
-          const n = byId.get(mid);
+          const n = shown(mid);
           if (!n) return null;
           const sz = nodeSize(n);
           return <rect key={`h-${mid}`} data-testid={`step-module-${mid}`} x={n.position.x - 4} y={n.position.y - 4}

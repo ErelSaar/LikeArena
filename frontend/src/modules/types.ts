@@ -337,7 +337,10 @@ export type ProcessModuleType = 'Hold' | 'Signal' | 'Seize' | 'Delay' | 'Release
 export type AnimateType = 'Clock' | 'Date' | 'Variable' | 'Level' | 'Plot' | 'Histogram' | 'AnimQueue' | 'AnimResource';
 export type DrawType = 'Line' | 'Box' | 'Ellipse' | 'Text';
 export type AnnotationType = AnimateType | DrawType;
-export type ModuleType = BasicModuleType | TransferModuleType | ProcessModuleType | AnnotationType;
+/** A Submodel groups modules on the canvas (no simulation logic of its own). */
+export type ModuleType = BasicModuleType | TransferModuleType | ProcessModuleType | AnnotationType | 'Submodel';
+
+export interface SubmodelConfig { name: string; description?: string }
 
 export type ModuleConfig =
   | CreateConfig
@@ -363,7 +366,8 @@ export type ModuleConfig =
   | ReleaseConfig
   | DelayConfig
   | MatchConfig
-  | AnnotationConfig;
+  | AnnotationConfig
+  | SubmodelConfig;
 
 export interface ArenaNode {
   id: string;
@@ -371,6 +375,8 @@ export interface ArenaNode {
   position: { x: number; y: number };
   config: ModuleConfig;
   label?: string;
+  /** Id of the Submodel this module is in (none = Top-Level). */
+  submodel?: string;
 }
 
 export interface ArenaEdge {
@@ -457,7 +463,7 @@ export interface DataModules {
 }
 
 /** Arena Named View: a saved canvas position with a one-key hot key. */
-export interface NamedView { name: string; key: string; x: number; y: number; zoom: number }
+export interface NamedView { name: string; key: string; x: number; y: number; zoom: number; submodel?: string | null }
 
 export interface ArenaModel {
   version: string;

@@ -41,3 +41,20 @@ test('Failure spreadsheet and resource failures', async ({ page }) => {
   await page.getByRole('button', { name: 'OK' }).click();
   await expect(page.getByRole('button', { name: '1 row…' })).toBeVisible();
 });
+
+test('StateSet spreadsheet: named states, linked to a resource', async ({ page }) => {
+  await page.getByText('Advanced Process').click();
+  await page.getByRole('button', { name: 'StateSet', exact: true }).click();
+  await page.getByRole('button', { name: '+ Add Row' }).click();
+  await page.getByRole('button', { name: '0 rows…' }).click();
+  const list = page.locator('.dialog');
+  await list.getByRole('button', { name: '+ Add Row' }).click();
+  await page.getByLabel('State Name 1').fill('Smoking Break');
+  await page.getByLabel('AutoState or Failure 1').selectOption('Inactive');
+  await page.getByRole('button', { name: 'OK' }).click();
+  await expect(page.getByRole('button', { name: '1 row…' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Resource' }).click();
+  await page.getByRole('button', { name: '+ Add Row' }).click();
+  await page.getByLabel('StateSet Name 1').selectOption('StateSet 1');
+  await expect(page.getByLabel('StateSet Name 1')).toHaveValue('StateSet 1');
+});

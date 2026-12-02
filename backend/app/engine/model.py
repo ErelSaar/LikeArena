@@ -1276,7 +1276,9 @@ def picture_name(raw: Any) -> str:
 
 # Animate toolbar objects (shown during the animation) and Draw toolbar shapes: no simulation logic.
 WATCH_TYPES = {'Variable', 'Level', 'Plot', 'Histogram'}
-ANNOTATION_TYPES = WATCH_TYPES | {'Clock', 'Date', 'AnimQueue', 'AnimResource', 'Line', 'Box', 'Ellipse', 'Text'}
+# Not simulation logic: animation / drawing objects and Submodels (a canvas grouping of modules;
+# connections stay between the real modules).
+ANNOTATION_TYPES = WATCH_TYPES | {'Clock', 'Date', 'AnimQueue', 'AnimResource', 'Line', 'Box', 'Ellipse', 'Text', 'Submodel'}
 
 KNOWN_TYPES = {'Create', 'Dispose', 'Process', 'Decide', 'Batch', 'Separate', 'Assign', 'Record', 'Station', 'Route',
                'Request', 'Transport', 'Free', 'Access', 'Convey', 'Exit', 'Start', 'Stop', 'ReadWrite',

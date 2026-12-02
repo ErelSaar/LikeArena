@@ -10,6 +10,9 @@ export type SpreadsheetTab = DataTab | ModuleTab;
 
 export type DialogType = ModuleType | 'RunSetup' | 'About' | 'NamedViews' | 'Find' | 'InputAnalyzer' | 'ProcessAnalyzer' | 'Examples' | null;
 
+/** A connection drawn to or from a Submodel: which module inside it is meant is asked in a dialog. */
+export interface SubmodelConnectRequest { source: string; sourceHandle: string; target: string; targetHandle: string }
+
 export interface MessageBoxRequest {
   title: string;
   message: string;
@@ -82,6 +85,8 @@ interface UIState {
   setAutoConnect: (v: boolean) => void;
   showIssues: (list: IssueList | null) => void;
   focusModule: (nodeId: string) => void;
+  submodelConnect: SubmodelConnectRequest | null;
+  setSubmodelConnect: (r: SubmodelConnectRequest | null) => void;
   setZoom: (zoom: number) => void;
   setDrawColor: (kind: 'line' | 'fill' | 'text', color: string) => void;
 }
@@ -134,6 +139,8 @@ export const useUIStore = create<UIState>((set, get) => ({
   setAutoConnect: (v) => set({ autoConnect: v }),
   showIssues: (list) => set({ issues: list }),
   focusModule: (nodeId) => set({ focusRequest: { nodeId, nonce: Date.now() } }),
+  submodelConnect: null,
+  setSubmodelConnect: (r) => set({ submodelConnect: r }),
   setZoom: (zoom) => set({ zoom }),
   setDrawColor: (kind, color) => set({ drawColors: { ...get().drawColors, [kind]: color } }),
 }));

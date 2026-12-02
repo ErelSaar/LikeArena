@@ -45,6 +45,8 @@ Legend: [ ] Not started | [~] In progress | [x] Complete | [!] Known deviation
 | Step: one entity move, highlighted module / entity, status text | [x] | - | [x] | [x] | 2026-12-02 |
 | Long runs animated to the end (event log in pages, POST /api/events) | [x] | [x] | [x] | [x] | 2026-12-02 |
 | Movement paths (Segment / Distance lines), conveyor travel along segments, transporter vehicles | [x] | [x] | [x] | [x] | 2026-12-02 |
+| Resource StateSets, Seize Resource State, Frequencies report (percent / occurrences / average time) | [x] | [x] | [x] | [x] | 2026-12-02 |
+| Submodels (create / open / close / ungroup, Navigate panel, To / From markers, animation per level) | [x] | - | [x] | [x] | 2026-12-02 |
 | Costing (entity holding, resource busy/idle/per use, VA/NVA/Wait/Transfer/Other cost) | [x] | [x] | [x] | [x] | 2026-12-02 |
 
 ## Phase 4: Basic Process Modules

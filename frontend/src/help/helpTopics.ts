@@ -40,6 +40,13 @@ export const HELP_TOPICS: HelpTopic[] = [
     'The Category Overview report gives, for every statistic, the average over replications, the 95% half width (with 2 or more replications) and the minimum and maximum replication averages. Choose "Category by Replication" in the report to see one replication. Export CSV writes the report.',
     'Check Model (F4) lists errors and warnings without running; click a line to select its module.',
   ], undefined, ['bank-1.likearena']),
+  T('Submodel', 'General', 'Submodels', [
+    'A Submodel groups modules under one shape, e.g. one per department of a factory. Select modules and choose Object > Submodel > Create from Selection (or right-click > Create Submodel from Selection). Submodels can contain submodels.',
+    'Double-click a Submodel (or use the Navigate panel in the Project Bar) to show its contents; the path above the flowchart and Close Submodel return to the level above. New modules are placed on the level shown, and the run animation shows that level.',
+    'Connections stay between the modules themselves: on a level, a connection to a module inside a submodel is drawn to the Submodel\'s shape, and one that leaves the level is drawn to a "To …" or "From …" marker (double-click it to show that module). '
+    + 'To connect through a Submodel, drag a connection to or from its shape and choose the module inside in "Connect through a Submodel".',
+    'Object > Submodel > Ungroup moves the contents back to the level above. Deleting or copying a Submodel deletes or copies its contents. Submodels only organise the flowchart: the simulation and the report are the same as without them.',
+  ]),
 
   // ---- Basic Process ----
   T('Create', 'Basic Process', 'Create', ['Entities enter the model here.'], [
