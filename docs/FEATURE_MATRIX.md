@@ -39,6 +39,8 @@ Legend: [ ] Not started | [~] In progress | [x] Complete | [!] Known deviation
 | Deterministic seeding (Run Setup seed) | [x] | [x] | [x] | [x] | |
 | Time-unit conversion (base units, hours per day) | [x] | [x] | [x] | [x] | |
 | Entity pictures (library of 20) + Assign Picture in the animation | [x] | [x] | [x] | [x] | 2026-12-02 |
+| Expression Builder + expressions checked while typing | [x] | [x] | [x] | [x] | 2026-12-02 |
+| Category by Replication report + CSV of every replication | [x] | - | [x] | [x] | 2026-12-02 |
 | Step: one entity move, highlighted module / entity, status text | [x] | - | [x] | [x] | 2026-12-02 |
 | Costing (entity holding, resource busy/idle/per use, VA/NVA/Wait/Transfer/Other cost) | [x] | [x] | [x] | [x] | 2026-12-02 |
 

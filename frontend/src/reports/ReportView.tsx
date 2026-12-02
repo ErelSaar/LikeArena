@@ -1,130 +1,18 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { useRunStore, type HistogramBin } from '../store/runStore';
 import {
-  useRunStore, type HistogramBin, type ReportCategory, type SimResults, type StatSummary, type SummaryRow,
-} from '../store/runStore';
+  SECTIONS, STAT_COLUMNS, cells, fmt, repNames, repValue, rowsWith, toCsv, toReplicationCsv, type RepValues,
+} from './reportData';
 import { useModelStore } from '../store/modelStore';
 
 // ---------------------------------------------------------------------------
 // Arena-style "Category Overview" report: for every statistic the average over
 // replications, the 95% half width and the minimum / maximum replication
-// average. Exportable to CSV and printable.
+// average. "Category by Replication" shows one replication's values. Exportable
+// to CSV and printable.
 // ---------------------------------------------------------------------------
 
-interface StatDef {
-  key: string;
-  label: string;
-  kind: 'time' | 'count' | 'number' | 'fraction' | 'cost';
-}
-
-interface GroupDef {
-  title: string;
-  stats: StatDef[];
-}
-
-interface SectionDef {
-  id: string;
-  title: string;
-  category: ReportCategory;
-  groups: GroupDef[];
-}
-
-const T = (key: string, label: string): StatDef => ({ key, label, kind: 'time' });
-const C = (key: string, label: string): StatDef => ({ key, label, kind: 'count' });
-const N = (key: string, label: string): StatDef => ({ key, label, kind: 'number' });
-const F = (key: string, label: string): StatDef => ({ key, label, kind: 'fraction' });
-const M = (key: string, label: string): StatDef => ({ key, label, kind: 'cost' });
-
-// Arena costing (reported only when a cost rate is set in the Entity or Resource spreadsheet).
-const ALLOCATION_COSTS = [M('VACost', 'VA Cost'), M('NVACost', 'NVA Cost'), M('WaitCost', 'Wait Cost'),
-  M('TransferCost', 'Transfer Cost'), M('OtherCost', 'Other Cost')];
-
-const SECTIONS: SectionDef[] = [
-  { id: 'kpi', title: 'Key Performance Indicators', category: 'system', groups: [
-    { title: 'System', stats: [C('NumberOut', 'Number Out')] },
-    { title: 'Costs', stats: [M('TotalCost', 'Total Cost'), M('EntityCost', 'Entity Cost (Holding)'), M('ResourceCost', 'Resource Cost')] },
-    { title: 'Cost Allocated to Entities', stats: ALLOCATION_COSTS },
-  ] },
-  { id: 'entity', title: 'Entity', category: 'entities', groups: [
-    { title: 'Time', stats: [T('VATime', 'VA Time'), T('NVATime', 'NVA Time'), T('WaitTime', 'Wait Time'),
-      T('TransferTime', 'Transfer Time'), T('OtherTime', 'Other Time'), T('TotalTime', 'Total Time')] },
-    { title: 'Cost per Entity', stats: [...ALLOCATION_COSTS, M('TotalCost', 'Total Cost')] },
-    { title: 'Other', stats: [C('NumberIn', 'Number In'), C('NumberOut', 'Number Out'), N('WIP', 'WIP')] },
-  ] },
-  { id: 'process', title: 'Process', category: 'processes', groups: [
-    { title: 'Time per Entity', stats: [T('VATimePerEntity', 'VA Time Per Entity'), T('NVATimePerEntity', 'NVA Time Per Entity'),
-      T('WaitTimePerEntity', 'Wait Time Per Entity'), T('TransferTimePerEntity', 'Transfer Time Per Entity'),
-      T('OtherTimePerEntity', 'Other Time Per Entity'), T('TotalTimePerEntity', 'Total Time Per Entity')] },
-    { title: 'Other', stats: [C('NumberIn', 'Number In'), C('NumberOut', 'Number Out')] },
-  ] },
-  { id: 'queue', title: 'Queue', category: 'queues', groups: [
-    { title: 'Time', stats: [T('WaitingTime', 'Waiting Time'), T('MaxWaitingTime', 'Maximum Waiting Time')] },
-    { title: 'Other', stats: [N('NumberWaiting', 'Number Waiting'), N('MaxNumberWaiting', 'Maximum Number Waiting')] },
-  ] },
-  { id: 'resource', title: 'Resource', category: 'resources', groups: [
-    { title: 'Usage', stats: [F('InstantaneousUtilization', 'Instantaneous Utilization'), N('NumberBusy', 'Number Busy'),
-      N('NumberScheduled', 'Number Scheduled'), F('ScheduledUtilization', 'Scheduled Utilization'),
-      C('TotalNumberSeized', 'Total Number Seized'), F('FractionFailed', 'Fraction of Time Failed')] },
-    { title: 'Cost', stats: [M('BusyCost', 'Busy Cost'), M('IdleCost', 'Idle Cost'), M('UsageCost', 'Usage Cost'),
-      M('TotalCost', 'Total Cost')] },
-  ] },
-  { id: 'transporter', title: 'Transporter', category: 'transporters', groups: [
-    { title: 'Usage', stats: [N('NumberBusy', 'Number Busy'), F('Utilization', 'Utilization')] },
-  ] },
-  { id: 'conveyor', title: 'Conveyor', category: 'conveyors', groups: [
-    { title: 'Usage', stats: [N('CellsOccupied', 'Number of Cells Occupied'), F('Utilization', 'Utilization')] },
-  ] },
-  { id: 'tally', title: 'User Specified — Tally', category: 'tallies', groups: [
-    { title: 'Tally', stats: [N('Average', 'Average'), N('Minimum', 'Minimum Value'), N('Maximum', 'Maximum Value'),
-      C('Observations', 'Observations')] },
-  ] },
-  { id: 'counter', title: 'User Specified — Counter', category: 'counters', groups: [
-    { title: 'Counter', stats: [N('Value', 'Count')] },
-  ] },
-  { id: 'variable', title: 'Variables', category: 'variables', groups: [
-    { title: 'Time-Persistent', stats: [N('Average', 'Average'), N('Minimum', 'Minimum Value'),
-      N('Maximum', 'Maximum Value'), N('FinalValue', 'Final Value')] },
-  ] },
-];
-
 const REPORT_BTN: React.CSSProperties = { fontSize: 10, padding: '0 8px', color: '#000', background: '#f0f0f0', opacity: 1 };
-
-const STAT_COLUMNS = ['Average', 'Half Width', 'Minimum Average', 'Maximum Average'] as const;
-
-function fmt(v: number | null | undefined, kind: StatDef['kind']): string {
-  if (v === null || v === undefined || Number.isNaN(v)) return '—';
-  if (Math.abs(v) < 1e-12) v = 0;
-  if (kind === 'count' && Number.isInteger(v)) return v.toLocaleString('en-US');
-  if (kind === 'count' || kind === 'cost') return v.toFixed(2);
-  return v.toFixed(4);
-}
-
-function cells(s: StatSummary | undefined, kind: StatDef['kind']): string[] {
-  if (!s) return ['—', '—', '—', '—'];
-  return [fmt(s.average, kind), s.halfWidth === null ? '(Insufficient)' : fmt(s.halfWidth, kind),
-    fmt(s.minimum, kind), fmt(s.maximum, kind)];
-}
-
-function rowsWith(rows: SummaryRow[], key: string): SummaryRow[] {
-  return rows.filter(r => r.stats[key]);
-}
-
-function toCsv(results: SimResults): string {
-  const esc = (x: string) => (/[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
-  const lines = [['Category', 'Name', 'Statistic', ...STAT_COLUMNS].join(',')];
-  for (const sec of SECTIONS) {
-    for (const row of results.summary[sec.category] ?? []) {
-      for (const g of sec.groups) {
-        for (const st of g.stats) {
-          const s = row.stats[st.key];
-          if (!s) continue;
-          lines.push([sec.title, row.name, st.label,
-            s.average ?? '', s.halfWidth ?? 'Insufficient', s.minimum ?? '', s.maximum ?? ''].map(v => esc(String(v))).join(','));
-        }
-      }
-    }
-  }
-  return lines.join('\n');
-}
 
 function downloadCsv(name: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
@@ -183,10 +71,18 @@ export default function ReportView() {
   const setReportOpen = useRunStore(s => s.setReportOpen);
   const nodes = useModelStore(s => s.model.nodes);
   const bodyRef = useRef<HTMLDivElement>(null);
+  /** 0 = Category Overview, k = Category by Replication for replication k. */
+  const [view, setView] = useState(0);
+
+  const repCount = results?.perReplication.length ?? 0;
+  const replication = view > 0 && view <= repCount ? view : 0;
+  const rep = replication ? results?.perReplication[replication - 1] as RepValues : undefined;
 
   const visibleSections = useMemo(
-    () => (results ? SECTIONS.filter(s => (results.summary[s.category] ?? []).length > 0) : []),
-    [results],
+    () => (results ? SECTIONS.filter(s => (replication
+      ? repNames(results, rep, s.category).length
+      : (results.summary[s.category] ?? []).length) > 0) : []),
+    [results, replication, rep],
   );
 
   if (status === 'running') {
@@ -211,10 +107,20 @@ export default function ReportView() {
       <div className="dialog report-window" role="dialog" aria-label="Category Overview"
         style={{ width: 'min(980px, 96vw)', height: 'min(720px, 92vh)', display: 'flex', flexDirection: 'column' }}>
         <div className="dialog-title">
-          <span>Category Overview — {modelTitle}</span>
-          <span className="report-actions" style={{ display: 'flex', gap: 4 }}>
+          <span>{replication ? `Category by Replication — Replication ${replication} of ${repCount}` : 'Category Overview'} — {modelTitle}</span>
+          <span className="report-actions" style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+            <select aria-label="Report" value={replication} onChange={e => setView(Number(e.target.value))}
+              style={{ fontSize: 10, color: '#000', maxWidth: 220 }}>
+              <option value={0}>Category Overview</option>
+              {results.perReplication.map((_, i) => (
+                <option key={i} value={i + 1}>Category by Replication: {i + 1}</option>
+              ))}
+            </select>
             <button className="dialog-btn" style={REPORT_BTN}
-              onClick={() => downloadCsv(`${modelTitle.replace(/\.[^.]+$/, '') || 'report'} - results.csv`, toCsv(results))}>
+              title={replication ? 'Every statistic of every replication' : undefined}
+              onClick={() => (replication
+                ? downloadCsv(`${modelTitle.replace(/\.[^.]+$/, '') || 'report'} - by replication.csv`, toReplicationCsv(results))
+                : downloadCsv(`${modelTitle.replace(/\.[^.]+$/, '') || 'report'} - results.csv`, toCsv(results)))}>
               Export CSV
             </button>
             <button className="dialog-btn" style={REPORT_BTN} onClick={() => window.print()}>Print</button>
@@ -226,7 +132,7 @@ export default function ReportView() {
             {visibleSections.map(s => (
               <div key={s.id}><button className="report-link" onClick={() => jump(s.id)}>{s.title}</button></div>
             ))}
-            {hasHistograms && <div><button className="report-link" onClick={() => jump('histograms')}>Histograms</button></div>}
+            {hasHistograms && replication === 0 && <div><button className="report-link" onClick={() => jump('histograms')}>Histograms</button></div>}
             {warnings.length > 0 && <div><button className="report-link" onClick={() => jump('warnings')}>Warnings ({warnings.length})</button></div>}
           </nav>
           <div ref={bodyRef} className="report-body" style={{ flex: 1, overflowY: 'auto', padding: '8px 14px', fontSize: 11, background: 'white' }}>
@@ -240,13 +146,49 @@ export default function ReportView() {
                 <tr>
                   <th>Random Number Seed</th><td>{results.seed}</td>
                   <th>End Time</th>
-                  <td>{results.endTimes.length === 1 ? fmt(results.endTimes[0], 'number')
-                    : `${fmt(Math.min(...results.endTimes), 'number')} – ${fmt(Math.max(...results.endTimes), 'number')}`} {unit}</td>
+                  <td>{replication ? fmt(results.endTimes[replication - 1], 'number')
+                    : results.endTimes.length === 1 ? fmt(results.endTimes[0], 'number')
+                      : `${fmt(Math.min(...results.endTimes), 'number')} – ${fmt(Math.max(...results.endTimes), 'number')}`} {unit}</td>
                 </tr>
+                {replication > 0 && <tr><th>Replication</th><td colSpan={3}>{replication} of {repCount} — values of this replication only</td></tr>}
               </tbody>
             </table>
 
-            {visibleSections.map(sec => {
+            {replication > 0 && visibleSections.map(sec => {
+              const names = repNames(results, rep, sec.category);
+              return (
+                <section key={sec.id} id={`report-${sec.id}`} className="report-section">
+                  <h2>{sec.title}</h2>
+                  {sec.groups.map(g => {
+                    const stats = g.stats.filter(st => names.some(n => repValue(rep, sec.category, n, st.key) !== undefined));
+                    if (!stats.length) return null;
+                    return (
+                      <div key={g.title}>
+                        <h3>{g.title}</h3>
+                        <table className="report-table" aria-label={`${sec.title} ${g.title} replication ${replication}`}>
+                          <thead>
+                            <tr>
+                              <th style={{ textAlign: 'left' }}>Name</th>
+                              {stats.map(st => <th key={st.key}>{st.label}{st.kind === 'time' ? ` (${unit})` : ''}</th>)}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {names.filter(n => stats.some(st => repValue(rep, sec.category, n, st.key) !== undefined)).map(n => (
+                              <tr key={n}>
+                                <td style={{ textAlign: 'left' }}>{n}</td>
+                                {stats.map(st => <td key={st.key}>{fmt(repValue(rep, sec.category, n, st.key), st.kind)}</td>)}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    );
+                  })}
+                </section>
+              );
+            })}
+
+            {replication === 0 && visibleSections.map(sec => {
               const rows = results.summary[sec.category];
               return (
                 <section key={sec.id} id={`report-${sec.id}`} className="report-section">
@@ -282,7 +224,7 @@ export default function ReportView() {
               );
             })}
 
-            {hasHistograms && (
+            {hasHistograms && replication === 0 && (
               <section id="report-histograms" className="report-section">
                 <h2>Histograms</h2>
                 <p style={{ color: '#555', margin: '2px 0 6px' }}>Pooled over all replications.</p>

@@ -14,6 +14,8 @@ export interface FieldDef {
   ref?: RefKind;
   help?: string;
   visible?: (c: Record<string, unknown>) => boolean;
+  /** A text field holding an expression: checked while typing, Expression Builder on right-click. */
+  expression?: boolean;
 }
 
 const destination: FieldDef[] = [
@@ -21,7 +23,7 @@ const destination: FieldDef[] = [
   { key: 'stationName', label: 'Station Name', kind: 'ref', ref: 'stations', visible: c => c.destinationType === 'Station' },
   { key: 'attributeName', label: 'Attribute Name', kind: 'text', visible: c => c.destinationType === 'Attribute',
     help: 'Attribute holding the station number (station names can be assigned directly).' },
-  { key: 'expression', label: 'Expression', kind: 'text', visible: c => c.destinationType === 'Expression',
+  { key: 'expression', label: 'Expression', kind: 'text', expression: true, visible: c => c.destinationType === 'Expression',
     help: 'Evaluates to a station number; a station name can be used, e.g. Dock.' },
 ];
 
@@ -38,7 +40,7 @@ export const TRANSFER_SCHEMA: Partial<Record<ModuleType, FieldDef[]>> = {
   ],
   Transport: [transporter, ...destination],
   Free: [transporter],
-  Access: [conveyor, { key: 'numberOfCells', label: '# of Cells', kind: 'text', help: 'Cells the entity occupies (number or expression).' }],
+  Access: [conveyor, { key: 'numberOfCells', label: '# of Cells', kind: 'text', expression: true, help: 'Cells the entity occupies (number or expression).' }],
   Convey: [conveyor, ...destination],
   Exit: [conveyor],
   Start: [conveyor],
@@ -51,16 +53,16 @@ export const TRANSFER_SCHEMA: Partial<Record<ModuleType, FieldDef[]>> = {
   ],
   Hold: [
     { key: 'type', label: 'Type', kind: 'select', options: ['Wait for Signal', 'Scan for Condition'] },
-    { key: 'waitForValue', label: 'Wait for Value', kind: 'text', visible: c => c.type !== 'Scan for Condition',
+    { key: 'waitForValue', label: 'Wait for Value', kind: 'text', expression: true, visible: c => c.type !== 'Scan for Condition',
       help: 'Signal code the entity waits for (expression).' },
-    { key: 'limit', label: 'Limit', kind: 'text', visible: c => c.type !== 'Scan for Condition',
+    { key: 'limit', label: 'Limit', kind: 'text', expression: true, visible: c => c.type !== 'Scan for Condition',
       help: 'Most entities released per signal (empty = all).' },
-    { key: 'condition', label: 'Condition', kind: 'text', visible: c => c.type === 'Scan for Condition',
+    { key: 'condition', label: 'Condition', kind: 'text', expression: true, visible: c => c.type === 'Scan for Condition',
       help: 'Entities wait until this is true, e.g. NQ(Inside.Queue) < 50 or Open == 1.' },
   ],
   Signal: [
-    { key: 'signalValue', label: 'Signal Value', kind: 'text' },
-    { key: 'limit', label: 'Limit', kind: 'text', help: 'Most entities released from each Hold (empty = all).' },
+    { key: 'signalValue', label: 'Signal Value', kind: 'text', expression: true },
+    { key: 'limit', label: 'Limit', kind: 'text', expression: true, help: 'Most entities released from each Hold (empty = all).' },
   ],
   Seize: [
     { key: 'priority', label: 'Priority', kind: 'select', options: ['High(1)', 'Medium(2)', 'Low(3)'] },
@@ -86,13 +88,13 @@ export const TRANSFER_SCHEMA: Partial<Record<ModuleType, FieldDef[]>> = {
     { key: 'startTime', label: 'Start Time (hh:mm)', kind: 'text' },
   ],
   Variable: [
-    { key: 'expression', label: 'Expression', kind: 'text', help: 'Shown live during the run, e.g. NQ(Process 1.Queue), Inventory or TNOW.' },
+    { key: 'expression', label: 'Expression', kind: 'text', expression: true, help: 'Shown live during the run, e.g. NQ(Process 1.Queue), Inventory or TNOW.' },
     { key: 'decimals', label: 'Decimal Places', kind: 'number' },
     { key: 'fontSize', label: 'Font Size', kind: 'number' },
     { key: 'color', label: 'Color', kind: 'color' },
   ],
   Level: [
-    { key: 'expression', label: 'Expression', kind: 'text' },
+    { key: 'expression', label: 'Expression', kind: 'text', expression: true },
     { key: 'min', label: 'Minimum', kind: 'text' },
     { key: 'max', label: 'Maximum', kind: 'text' },
     { key: 'fill', label: 'Fill Color', kind: 'color' },
@@ -104,7 +106,7 @@ export const TRANSFER_SCHEMA: Partial<Record<ModuleType, FieldDef[]>> = {
     { key: 'timeRange', label: 'Time Range', kind: 'text', help: 'Width of the time axis in base time units (empty = whole run).' },
   ],
   Histogram: [
-    { key: 'expression', label: 'Expression', kind: 'text' },
+    { key: 'expression', label: 'Expression', kind: 'text', expression: true },
     { key: 'min', label: 'Minimum', kind: 'text' },
     { key: 'max', label: 'Maximum', kind: 'text' },
     { key: 'cells', label: '# of Cells', kind: 'text' },

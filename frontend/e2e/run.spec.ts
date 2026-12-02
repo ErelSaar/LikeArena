@@ -99,3 +99,37 @@ test('Run Setup: base time units, seed and infinite length are saved and undoabl
   await page.getByTitle('Run Setup...').click();
   await expect(page.getByLabel('Infinite replication length')).not.toBeChecked();
 });
+
+test('Category by Replication shows one replication and exports every replication', async ({ page }) => {
+  const results = structuredClone(RESULTS);
+  results.results.perReplication = [
+    { endTime: 480, system: { System: { NumberOut: 92 } }, queues: { 'Process 1.Queue': { WaitingTime: 6.5 } },
+      resources: { 'Resource 1': { ScheduledUtilization: 0.8 } } },
+    { endTime: 470, system: { System: { NumberOut: 98 } }, queues: { 'Process 1.Queue': { WaitingTime: 8 } },
+      resources: { 'Resource 1': { ScheduledUtilization: 0.8246 } } },
+  ] as never[];
+  results.results.endTimes = [480, 470];
+  await page.route('**/api/simulate', route => route.fulfill({ json: results }));
+  await threeModules(page);
+  await page.keyboard.press('F5');
+  await page.getByTitle('Fast-Forward').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Yes' }).click();
+  const report = page.getByRole('dialog', { name: 'Category Overview' });
+  await report.getByRole('combobox', { name: 'Report' }).selectOption({ label: 'Category by Replication: 2' });
+  await expect(report.getByText('Category by Replication — Replication 2 of 2')).toBeVisible();
+  await expect(report.getByText('2 of 2 — values of this replication only')).toBeVisible();
+  await expect(report.getByRole('row', { name: 'System 98' })).toBeVisible();
+  await expect(report.getByRole('row', { name: 'Process 1.Queue 8.0000' })).toBeVisible();
+  await expect(report.getByRole('row', { name: 'Resource 1 0.8246' })).toBeVisible();
+  await expect(report.getByRole('heading', { name: 'Histograms' })).toHaveCount(0);   // pooled: overview only
+
+  const download = page.waitForEvent('download');
+  await report.getByRole('button', { name: 'Export CSV' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('Untitled Model - by replication.csv');
+  const csv = await (await import('node:fs/promises')).readFile((await file.path())!, 'utf8');
+  expect(csv.split('\n')).toContain('1,Queue,Process 1.Queue,Waiting Time,6.5');
+
+  await report.getByRole('combobox', { name: 'Report' }).selectOption({ label: 'Category Overview' });
+  await expect(report.getByRole('row', { name: /Resource 1 0\.8123 0\.0200/ })).toBeVisible();
+});

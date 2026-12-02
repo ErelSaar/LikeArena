@@ -284,4 +284,13 @@ in sections, OK/Cancel/Help buttons.
 49. Entity pictures: the Initial Picture of the entity type is set at Create (Arena Entity.Picture). Assign Picture
     accepts a picture name or "Picture.Name"; an unknown name gives a Check Model warning and is shown as a ball.
     Assigning a new Entity Type does not change the picture (as in Arena).
+50. Expressions are checked while typing (Arena checks a field when it is left, or at Check Model): the dialog's
+    unsaved values are sent to the server (POST /api/expression), which compiles the text with the same parser and
+    names as Check Model. Without the server no message is shown; Check Model still checks before a run. The
+    Expression Builder (right-click or "…") offers distributions, math functions, logic, TNOW, entity values,
+    attributes, variables, NQ / NR / MR / NC and stations / sequences of the model. Arena's other categories
+    (statistics functions such as DAVG / TAVG, transporter and conveyor variables, date functions) are not offered.
+51. Category by Replication: the report shows one replication at a time, chosen in the report's list (Arena prints
+    every replication in one report). Histograms are pooled over replications, so they are in the Category
+    Overview only. Export CSV in this view writes every statistic of every replication.
 

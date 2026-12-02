@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import DialogBase, { FieldRow, FieldInput, FieldSelect } from './DialogBase';
 import type { BatchConfig } from '../../modules/types';
+import ExpressionInput from '../ExpressionInput';
 
 interface Props {
   config: BatchConfig;
@@ -17,7 +18,7 @@ export default function BatchDialog({ config, onSave, onClose, entityNames: _ent
   };
 
   return (
-    <DialogBase title={`Batch: ${local.name}`} onClose={onClose} onOk={handleOk} width={460}>
+    <DialogBase title={`Batch: ${local.name}`} onClose={onClose} onOk={handleOk} width={460} draft={local}>
       <FieldRow label="Name">
         <FieldInput value={local.name} onChange={v => setLocal({ ...local, name: v })} />
       </FieldRow>
@@ -29,9 +30,10 @@ export default function BatchDialog({ config, onSave, onClose, entityNames: _ent
         />
       </FieldRow>
       <FieldRow label="Batch Size">
-        <FieldInput
-          value={local.batchSize}
-          onChange={v => setLocal({ ...local, batchSize: isNaN(Number(v)) ? v : Number(v) })}
+        <ExpressionInput
+          label="Batch Size"
+          value={String(local.batchSize ?? '')}
+          onChange={v => setLocal({ ...local, batchSize: v.trim() === '' || isNaN(Number(v)) ? v : Number(v) })}
           width={80}
         />
       </FieldRow>

@@ -66,3 +66,34 @@ def test_validate_endpoint():
     assert body['errors'][0]['moduleId'] == 'c'
     ok = client.post('/api/validate', json={'model': model([create('c', 'C', const(1)), dispose('d', 'D')], [edge('c', 'd')])})
     assert ok.json() == {'valid': True, 'errors': [], 'warnings': []}
+
+
+def test_expression_check_uses_the_model_names():
+    """Live check in the dialogs: the same errors as Check Model, and the names for the Expression Builder."""
+    m = model([create('c', 'C', const(1)), process('p', 'Process 1', const(1), [('Teller', 1)]),
+               node('a', 'Assign', name='Assign 1', assignments=[{'type': 'Attribute', 'attributeName': 'Size', 'value': '2'}]),
+               dispose('d', 'D')], chain('c', 'p', 'a', 'd'), resources=[resource('Teller')])
+    m['dataModules']['variables'] = [{'name': 'Bins', 'rows': 3, 'columns': ''}, {'name': 'Limit', 'initialValue': 5}]
+    r = client.post('/api/expression', json={'model': m, 'expressions': [
+        'NQ(Process 1.Queue) > Limit', 'Size + TRIA(1, 2, 3)', 'Bins(2) * 2', 'NR(Nurse)', 'Speed * 2', '(1 + 2', 'Bins + 1',
+    ]})
+    assert r.status_code == 200
+    body = r.json()
+    errors = [x['error'] for x in body['results']]
+    assert errors[:3] == [None, None, None]
+    assert "no resource named 'Nurse'" in errors[3]
+    assert "Unknown name 'Speed'" in errors[4]
+    assert "Expected ')'" in errors[5]
+    assert 'needs an index' in errors[6]
+    names = body['names']
+    assert names['queues'] == ['Process 1.Queue']
+    assert names['resources'] == ['Teller']
+    assert names['attributes'] == ['Size']
+    assert names['variables'] == [{'name': 'Bins', 'rows': 3, 'columns': 0}, {'name': 'Limit', 'rows': 0, 'columns': 0}]
+
+
+def test_expression_check_on_a_malformed_model_checks_the_syntax():
+    r = client.post('/api/expression', json={'model': {'dataModules': {'variables': [{'name': 'V', 'rows': 'x'}]}},
+                                             'expressions': ['1 +', 'ABS(-2)']})
+    assert r.status_code == 200
+    assert [x['error'] is None for x in r.json()['results']] == [False, True]

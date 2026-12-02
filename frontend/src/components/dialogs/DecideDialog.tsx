@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import DialogBase, { FieldRow, FieldInput, FieldSelect, SectionHeader } from './DialogBase';
 import type { DecideConfig, DecideOutput } from '../../modules/types';
+import ExpressionInput from '../ExpressionInput';
 
 interface Props {
   config: DecideConfig;
@@ -44,7 +45,7 @@ export default function DecideDialog({ config, onSave, onClose }: Props) {
   };
 
   return (
-    <DialogBase title={`Decide: ${local.name}`} onClose={onClose} onOk={handleOk} width={460}>
+    <DialogBase title={`Decide: ${local.name}`} onClose={onClose} onOk={handleOk} width={460} draft={local}>
       <FieldRow label="Name">
         <FieldInput value={local.name} onChange={v => setLocal({ ...local, name: v })} />
       </FieldRow>
@@ -80,7 +81,8 @@ export default function DecideDialog({ config, onSave, onClose }: Props) {
         <>
           <SectionHeader title="2-Way by Condition" />
           <FieldRow label="Condition (True if)">
-            <FieldInput
+            <ExpressionInput
+              label="Condition"
               value={local.condition ?? ''}
               onChange={v => setLocal({ ...local, condition: v })}
               width={200}
@@ -104,11 +106,9 @@ export default function DecideDialog({ config, onSave, onClose }: Props) {
               <div key={i} style={{ display: 'flex', gap: 4, alignItems: 'center', marginBottom: 2 }}>
                 <span style={{ fontSize: 11, minWidth: 20 }}>{i + 1}.</span>
                 <FieldInput value={o.label} onChange={v => updateOutput(i, { ...o, label: v })} width={100} />
-                <FieldInput
-                  value={o.value}
-                  onChange={v => updateOutput(i, { ...o, value: v })}
-                  width={100}
-                />
+                {isChance
+                  ? <FieldInput value={o.value} onChange={v => updateOutput(i, { ...o, value: v })} width={100} />
+                  : <ExpressionInput label={`Condition ${i + 1}`} value={o.value} onChange={v => updateOutput(i, { ...o, value: v })} width={150} />}
                 <span style={{ fontSize: 10, color: '#666' }}>{isChance ? '%' : 'condition'}</span>
                 <button className="dialog-btn" onClick={() => removeOutput(i)} style={{ padding: '0 6px', fontSize: 10 }}>✕</button>
               </div>

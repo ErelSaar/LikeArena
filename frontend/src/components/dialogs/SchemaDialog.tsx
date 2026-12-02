@@ -2,6 +2,7 @@ import { useState } from 'react';
 import DialogBase, { FieldRow, FieldInput, FieldSelect, DistributionEditor } from './DialogBase';
 import type { ArenaModel, Distribution, ModuleConfig, ModuleType } from '../../modules/types';
 import { TRANSFER_SCHEMA, refOptions } from '../../modules/transferSchema';
+import ExpressionInput from '../ExpressionInput';
 
 /** Dialog for the Advanced Transfer / ReadWrite modules, generated from their schema. */
 export default function SchemaDialog({ type, config, model, onSave, onClose }: {
@@ -34,7 +35,8 @@ export default function SchemaDialog({ type, config, model, onSave, onClose }: {
   };
 
   return (
-    <DialogBase title={`${type}: ${String(local.name)}`} onClose={onClose} onOk={handleOk} width={480}>
+    <DialogBase title={`${type}: ${String(local.name)}`} onClose={onClose} onOk={handleOk} width={480}
+      draft={local as unknown as ModuleConfig}>
       <FieldRow label="Name">
         <FieldInput value={String(local.name ?? '')} onChange={v => set('name', v)} />
       </FieldRow>
@@ -72,8 +74,8 @@ export default function SchemaDialog({ type, config, model, onSave, onClose }: {
               {rows.map((r, i) => (
                 <div key={i} style={{ display: 'flex', gap: 4, alignItems: 'center', marginBottom: 2 }}>
                   <span style={{ fontSize: 11, minWidth: 20 }}>{i + 1}.</span>
-                  <input className="field-input" aria-label={`Expression ${i + 1}`} value={r.expression} style={{ width: 220 }}
-                    onChange={e => set(f.key, rows.map((x, j) => (j === i ? { ...x, expression: e.target.value } : x)))} />
+                  <ExpressionInput label={`Expression ${i + 1}`} value={r.expression} width={220}
+                    onChange={v => set(f.key, rows.map((x, j) => (j === i ? { ...x, expression: v } : x)))} />
                   <input type="color" aria-label={`Color ${i + 1}`} value={r.color || '#1f77b4'}
                     onChange={e => set(f.key, rows.map((x, j) => (j === i ? { ...x, color: e.target.value } : x)))} />
                   <button className="dialog-btn" style={{ padding: '0 6px', fontSize: 10 }}
@@ -145,8 +147,10 @@ export default function SchemaDialog({ type, config, model, onSave, onClose }: {
         return (
           <div key={f.key}>
             <FieldRow label={f.label}>
-              <input className="field-input" list={listId} aria-label={f.label} value={String(value ?? '')}
-                style={{ width: 180 }} onChange={e => set(f.key, e.target.value)} />
+              {f.expression
+                ? <ExpressionInput label={f.label} value={String(value ?? '')} width={180} onChange={v => set(f.key, v)} />
+                : <input className="field-input" list={listId} aria-label={f.label} value={String(value ?? '')}
+                  style={{ width: 180 }} onChange={e => set(f.key, e.target.value)} />}
               {listId && <datalist id={listId}>{opts.map(o => <option key={o} value={o} />)}</datalist>}
             </FieldRow>
             {f.help && <div style={{ fontSize: 10, color: '#555', margin: '-2px 0 4px 126px' }}>{f.help}</div>}

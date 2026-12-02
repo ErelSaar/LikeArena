@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import DialogBase, { FieldRow, FieldInput, FieldSelect, SectionHeader } from './DialogBase';
 import type { RunSetup, ModelMetadata } from '../../modules/types';
+import ExpressionInput from '../ExpressionInput';
 
 interface Props {
   runSetup: RunSetup;
@@ -119,7 +120,8 @@ export default function RunSetupDialog({ runSetup, metadata, onSave, onClose }: 
       </div>
       {localRun.terminateByCondition && (
         <FieldRow label="Condition">
-          <FieldInput
+          <ExpressionInput
+            label="Terminate Condition"
             value={localRun.terminateCondition ?? ''}
             onChange={v => setLocalRun({ ...localRun, terminateCondition: v })}
             width={200}

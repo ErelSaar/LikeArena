@@ -2,6 +2,7 @@ import { useState } from 'react';
 import DialogBase, { FieldRow, FieldInput, SectionHeader } from './DialogBase';
 import type { AssignConfig, AssignEntry } from '../../modules/types';
 import { PICTURES } from '../../animation/pictureNames';
+import ExpressionInput from '../ExpressionInput';
 
 interface Props {
   config: AssignConfig;
@@ -42,7 +43,7 @@ export default function AssignDialog({ config, onSave, onClose }: Props) {
   ];
 
   return (
-    <DialogBase title={`Assign: ${local.name}`} onClose={onClose} onOk={handleOk} width={520}>
+    <DialogBase title={`Assign: ${local.name}`} onClose={onClose} onOk={handleOk} width={560} draft={local}>
       <FieldRow label="Name">
         <FieldInput value={local.name} onChange={v => setLocal({ ...local, name: v })} />
       </FieldRow>
@@ -87,14 +88,19 @@ export default function AssignDialog({ config, onSave, onClose }: Props) {
                   />
                 </td>
                 <td style={{ border: '1px solid #ccc', padding: 0 }}>
-                  <input
-                    style={{ width: '100%', border: 'none', fontSize: 11, padding: '1px 2px' }}
-                    list={a.type === 'Picture' ? 'assign-pictures' : undefined}
-                    aria-label={`New value ${i + 1}`}
-                    value={a.value}
-                    onChange={e => updateAssignment(i, { ...a, value: e.target.value })}
-                    placeholder={a.type === 'Entity Type' ? 'New entity type' : a.type === 'Picture' ? 'Picture name' : 'Expression, e.g. TNOW or x + 1'}
-                  />
+                  {a.type === 'Entity Type' || a.type === 'Picture' ? (
+                    <input
+                      style={{ width: '100%', border: 'none', fontSize: 11, padding: '1px 2px' }}
+                      list={a.type === 'Picture' ? 'assign-pictures' : undefined}
+                      aria-label={`New value ${i + 1}`}
+                      value={a.value}
+                      onChange={e => updateAssignment(i, { ...a, value: e.target.value })}
+                      placeholder={a.type === 'Entity Type' ? 'New entity type' : 'Picture name'}
+                    />
+                  ) : (
+                    <ExpressionInput compact label={`New value ${i + 1}`} value={String(a.value ?? '')}
+                      onChange={v => updateAssignment(i, { ...a, value: v })} placeholder="Expression, e.g. TNOW or x + 1" />
+                  )}
                 </td>
                 <td style={{ border: '1px solid #ccc', padding: 0, textAlign: 'center' }}>
                   <button onClick={() => removeAssignment(i)} style={{ border: 'none', background: 'none', cursor: 'pointer', fontSize: 10, color: '#c00' }}>✕</button>

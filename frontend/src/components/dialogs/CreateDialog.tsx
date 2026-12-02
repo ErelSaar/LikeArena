@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import DialogBase, { FieldRow, FieldInput, SectionHeader, DistributionEditor } from './DialogBase';
 import type { CreateConfig } from '../../modules/types';
+import ExpressionInput from '../ExpressionInput';
 
 interface Props {
   config: CreateConfig;
@@ -30,7 +31,7 @@ export default function CreateDialog({ config, onSave, onClose }: Props) {
   };
 
   return (
-    <DialogBase title={`Create: ${local.name}`} onClose={onClose} onOk={handleOk} width={480}>
+    <DialogBase title={`Create: ${local.name}`} onClose={onClose} onOk={handleOk} width={480} draft={local}>
       <FieldRow label="Name">
         <FieldInput value={local.name} onChange={v => setLocal({ ...local, name: v })} />
       </FieldRow>
@@ -47,7 +48,7 @@ export default function CreateDialog({ config, onSave, onClose }: Props) {
 
       <SectionHeader title="Entities per Arrival" />
       <FieldRow label="Entities per Arrival">
-        <FieldInput value={perArrival} onChange={setPerArrival} width={100} />
+        <ExpressionInput label="Entities per Arrival" value={String(perArrival)} onChange={setPerArrival} width={100} />
         <span style={{ fontSize: 10, color: '#666', marginLeft: 4 }}>number or expression</span>
       </FieldRow>
       <FieldRow label="Max Arrivals">

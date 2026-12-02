@@ -3,8 +3,8 @@
 ## CURRENT CHECKPOINT
 Upgrade plan in docs/UPGRADE_SPEC.md: ALL phases (A-G) COMPLETE (2026-12-02).
 Course booklet coverage: docs/BOOKLET_COVERAGE.md — every exercise supported, incl. animation.
-Arena comparison: docs/ARENA_COMPARISON.md. Items 1, 2, 3, 5, 8 DONE (2026-12-02).
-NEXT: items 7 + 9 (Expression Builder / live validation, per-replication report), then 11, 4 + 6 (see its order).
+Arena comparison: docs/ARENA_COMPARISON.md. Items 1, 2, 3, 5, 7, 8, 9 DONE (2026-12-02).
+NEXT: item 11 (help + example models from the booklet), then 4 + 6 (see its order).
 
 Both servers running:
 - Frontend: http://localhost:5173
@@ -76,6 +76,13 @@ Both servers running:
 - [x] /api/simulate logEvents=false for scenario runs; sequential runs with Stop; stale results detection
 - [x] Responses from report statistics, average ± half width, best / not-different marking, paired-t / Welch comparison, CI chart
 - [x] Scenarios saved in the model file; tests: 174 pytest, 84 Vitest, 48 Playwright
+
+## Arena comparison items 7 + 9 — expressions and per-replication report (COMPLETE)
+- [x] POST /api/expression: compiles expressions with Check Model's parser and names; returns the model names
+- [x] ExpressionInput: checked while typing (dialog draft included), right-click / "…" opens the Expression Builder
+- [x] Used in Create, Decide, Batch, Assign, Record, Run Setup, distributions (Expression) and schema dialogs
+- [x] Report: Category by Replication view per replication; CSV of every replication
+- [x] Tests: 177 pytest, 95 Vitest, 52 Playwright
 
 ## Arena comparison items 5 + 8 — pictures and Step (COMPLETE)
 - [x] Picture library (20, frontend/src/animation/pictures.tsx = backend PICTURES); Initial Picture set at Create

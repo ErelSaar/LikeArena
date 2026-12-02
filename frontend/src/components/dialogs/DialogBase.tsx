@@ -1,4 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ModuleConfig } from '../../modules/types';
+import { DraftConfigContext } from '../../expressions/expressionCheck';
+import ExpressionInput from '../ExpressionInput';
+
+/** Open dialogs, innermost last: only the innermost one answers Enter and Escape. */
+const openDialogs: object[] = [];
 
 interface DialogBaseProps {
   title: string;
@@ -7,13 +13,22 @@ interface DialogBaseProps {
   onHelp?: () => void;
   children: React.ReactNode;
   width?: number;
+  /** The module config being edited: expression fields check their names against it. */
+  draft?: ModuleConfig;
 }
 
-export default function DialogBase({ title, onClose, onOk, onHelp, children, width = 460 }: DialogBaseProps) {
+export default function DialogBase({ title, onClose, onOk, onHelp, children, width = 460, draft }: DialogBaseProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
+  const [me] = useState(() => ({}));
+
+  useEffect(() => {
+    openDialogs.push(me);
+    return () => { openDialogs.splice(openDialogs.indexOf(me), 1); };
+  }, [me]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (openDialogs[openDialogs.length - 1] !== me) return;
       if (e.key === 'Escape') onClose();
       // Enter = OK, except where Enter has its own meaning (new line in a
       // textarea, opening a dropdown, pressing a focused button).
@@ -27,9 +42,9 @@ export default function DialogBase({ title, onClose, onOk, onHelp, children, wid
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [onClose, onOk]);
+  }, [onClose, onOk, me]);
 
-  return (
+  const dialog = (
     <div className="dialog-overlay" ref={overlayRef}>
       <div className="dialog" role="dialog" aria-label={title} style={{ width }}>
         <div className="dialog-title">
@@ -47,6 +62,7 @@ export default function DialogBase({ title, onClose, onOk, onHelp, children, wid
       </div>
     </div>
   );
+  return draft ? <DraftConfigContext.Provider value={draft}>{dialog}</DraftConfigContext.Provider> : dialog;
 }
 
 // Shared form primitives
@@ -238,7 +254,7 @@ export function DistributionEditor({
 
       {dist.type === 'Expression' && (
         <FieldRow label="Expression">
-          <FieldInput value={dist.expression ?? ''} onChange={v => onChange({ ...dist, expression: v })} width={160} />
+          <ExpressionInput label="Expression" value={dist.expression ?? ''} onChange={v => onChange({ ...dist, expression: v })} width={160} />
         </FieldRow>
       )}
 

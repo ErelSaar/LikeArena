@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import DialogBase, { FieldRow, FieldInput, FieldSelect } from './DialogBase';
 import type { RecordConfig } from '../../modules/types';
+import ExpressionInput from '../ExpressionInput';
 
 interface Props {
   config: RecordConfig;
@@ -24,7 +25,7 @@ export default function RecordDialog({ config, onSave, onClose }: Props) {
   ];
 
   return (
-    <DialogBase title={`Record: ${local.name}`} onClose={onClose} onOk={handleOk} width={440}>
+    <DialogBase title={`Record: ${local.name}`} onClose={onClose} onOk={handleOk} width={440} draft={local}>
       <FieldRow label="Name">
         <FieldInput value={local.name} onChange={v => setLocal({ ...local, name: v })} />
       </FieldRow>
@@ -40,8 +41,9 @@ export default function RecordDialog({ config, onSave, onClose }: Props) {
       {local.type === 'Count' && (
         <>
           <FieldRow label="Value">
-            <FieldInput
-              value={local.value ?? '1'}
+            <ExpressionInput
+              label="Value"
+              value={String(local.value ?? '1')}
               onChange={v => setLocal({ ...local, value: v })}
               width={120}
             />
@@ -79,8 +81,9 @@ export default function RecordDialog({ config, onSave, onClose }: Props) {
       {local.type === 'Expression' && (
         <>
           <FieldRow label="Value (Expression)">
-            <FieldInput
-              value={local.value ?? ''}
+            <ExpressionInput
+              label="Value (Expression)"
+              value={String(local.value ?? '')}
               onChange={v => setLocal({ ...local, value: v })}
               width={200}
             />
