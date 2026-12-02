@@ -8,7 +8,7 @@ export type ModuleTab = ModuleType;
 /** Spreadsheet shows a data module, or all flowchart modules of one type (Arena behaviour). */
 export type SpreadsheetTab = DataTab | ModuleTab;
 
-export type DialogType = ModuleType | 'RunSetup' | 'About' | 'NamedViews' | 'Find' | 'InputAnalyzer' | 'ProcessAnalyzer' | null;
+export type DialogType = ModuleType | 'RunSetup' | 'About' | 'NamedViews' | 'Find' | 'InputAnalyzer' | 'ProcessAnalyzer' | 'Examples' | null;
 
 export interface MessageBoxRequest {
   title: string;
@@ -57,6 +57,10 @@ interface UIState {
   focusRequest: { nodeId: string; nonce: number } | null;
   /** Current canvas zoom (1 = 100%). */
   zoom: number;
+  /** Open Help topic (F1), shown above any dialog; null = closed. */
+  helpTopic: string | null;
+  openHelp: (topic: string) => void;
+  closeHelp: () => void;
   /** Colours the Draw toolbar gives new shapes and applies to selected ones. */
   drawColors: { line: string; fill: string; text: string };
   recentFiles: RecentFileEntry[];
@@ -100,6 +104,9 @@ export const useUIStore = create<UIState>((set, get) => ({
   issues: null,
   focusRequest: null,
   zoom: 1,
+  helpTopic: null,
+  openHelp: (topic) => set({ helpTopic: topic }),
+  closeHelp: () => set({ helpTopic: null }),
   drawColors: { line: '#333333', fill: '#ffffff', text: '#000000' },
 
   setProjectBarWidth: (w) => set({ projectBarWidth: w }),

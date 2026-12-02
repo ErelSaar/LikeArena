@@ -293,4 +293,7 @@ in sections, OK/Cancel/Help buttons.
 51. Category by Replication: the report shows one replication at a time, chosen in the report's list (Arena prints
     every replication in one report). Histograms are pooled over replications, so they are in the Category
     Overview only. Export CSV in this view writes every statistic of every replication.
+52. Help (F1) is LikeArena's own short help: one topic per module (from the open dialog or the selected module),
+    plus Getting Started, Expressions and Running and Reports. Arena's full help and its SMARTs example library are
+    not included; File > Examples offers models of the Shenkar course booklet exercises instead.
 

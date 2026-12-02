@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { ModuleConfig } from '../../modules/types';
 import { DraftConfigContext } from '../../expressions/expressionCheck';
 import ExpressionInput from '../ExpressionInput';
+import { useUIStore } from '../../store/uiStore';
+import { helpTopicForDialog } from '../../help/helpTopics';
 
 /** Open dialogs, innermost last: only the innermost one answers Enter and Escape. */
 const openDialogs: object[] = [];
@@ -15,9 +17,17 @@ interface DialogBaseProps {
   width?: number;
   /** The module config being edited: expression fields check their names against it. */
   draft?: ModuleConfig;
+  /** Help topic of the Help button (F1); by default the open dialog's module; null = no Help button. */
+  helpTopic?: string | null;
+  /** Only a Close button (OK = Close). */
+  closeOnly?: boolean;
 }
 
-export default function DialogBase({ title, onClose, onOk, onHelp, children, width = 460, draft }: DialogBaseProps) {
+export default function DialogBase({ title, onClose, onOk, onHelp, children, width = 460, draft, helpTopic, closeOnly = false }: DialogBaseProps) {
+  const openDialogType = useUIStore(s => s.openDialog);
+  const openHelp = useUIStore(s => s.openHelp);
+  const topic = helpTopic === undefined ? helpTopicForDialog(openDialogType) : helpTopic;
+  const help = onHelp ?? (topic ? () => openHelp(topic) : undefined);
   const overlayRef = useRef<HTMLDivElement>(null);
   const [me] = useState(() => ({}));
 
@@ -55,9 +65,13 @@ export default function DialogBase({ title, onClose, onOk, onHelp, children, wid
           {children}
         </div>
         <div className="dialog-footer">
-          <button className="dialog-btn primary" onClick={onOk}>OK</button>
-          <button className="dialog-btn" onClick={onClose}>Cancel</button>
-          {onHelp && <button className="dialog-btn" onClick={onHelp}>Help</button>}
+          {closeOnly
+            ? <button className="dialog-btn primary" onClick={onClose}>Close</button>
+            : <>
+              <button className="dialog-btn primary" onClick={onOk}>OK</button>
+              <button className="dialog-btn" onClick={onClose}>Cancel</button>
+            </>}
+          {help && <button className="dialog-btn" onClick={help}>Help</button>}
         </div>
       </div>
     </div>

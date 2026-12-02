@@ -8,6 +8,7 @@ import * as anim from './animation/controller';
 import { viewportApi } from './editor/viewportBridge';
 import { DRAW_TYPES, isAnnotation } from './modules/exits';
 import { parseModelFile, serializeModel, suggestedFileName, ModelFileError } from './persistence/modelFile';
+import { exampleTitle, exampleUrl } from './help/examplesIndex';
 import {
   supportsFileSystemAccess, getCurrentHandle, setCurrentHandle,
   pickSaveHandle, writeToHandle, downloadText, pickOpenFile, readHandle, type OpenedFile,
@@ -129,6 +130,25 @@ export async function openRecentFile(index: number): Promise<void> {
     await removeRecentFile(index);
     await showError('Open Failed', `"${handle.name}" could not be opened and was removed from the recent files list.\n\n${e instanceof Error ? e.message : String(e)}`);
   }
+}
+
+/** File > Examples: opens a booklet example as a new, unsaved model. */
+export async function openExample(file: string): Promise<void> {
+  if (!(await confirmDiscardChanges())) return;
+  const title = exampleTitle(file);
+  let parsed;
+  try {
+    const res = await fetch(exampleUrl(file));
+    if (!res.ok) throw new Error(`The example could not be downloaded (HTTP ${res.status}).`);
+    parsed = parseModelFile(await res.text());
+  } catch (e) {
+    await showError('Open Failed', `The example "${title}" could not be opened.\n\n${e instanceof Error ? e.message : String(e)}`);
+    return;
+  }
+  model().loadModel(parsed.model, null);
+  setCurrentHandle(null);
+  clearAutosave();
+  status(`Opened the example "${title}". Run it with Go (F5); Save keeps your own copy.`);
 }
 
 let recoveryOffered = false;

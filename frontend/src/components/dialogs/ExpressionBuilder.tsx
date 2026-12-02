@@ -36,7 +36,7 @@ export default function ExpressionBuilder({ title, initial, onOk, onClose }: {
   };
 
   return (
-    <DialogBase title={`Expression Builder — ${title}`} onClose={onClose} onOk={() => onOk(text.trim())} width={640}>
+    <DialogBase title={`Expression Builder — ${title}`} onClose={onClose} onOk={() => onOk(text.trim())} width={640} helpTopic="expressions">
       <div style={{ display: 'flex', gap: 8, height: 250 }}>
         <div role="listbox" aria-label="Expression type"
           style={{ width: 190, border: '1px solid #999', background: 'white', overflowY: 'auto', fontSize: 11 }}>

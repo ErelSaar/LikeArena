@@ -1,0 +1,14 @@
+[
+  { "file": "bank-1.likearena", "title": "Bank — Task 1", "booklet": "הבנק — מטלה 1",
+    "topics": ["Create", "Process", "Record (Count)", "Terminating condition NC(...)", "Infinite length"] },
+  { "file": "falafel-3.likearena", "title": "Falafel — Task 3", "booklet": "ולנו יש פלאפל — מטלה 3",
+    "topics": ["Entities per Arrival = DISC", "Variable", "Decide by Condition", "Record (Count)"] },
+  { "file": "cafeteria-1.likearena", "title": "Cafeteria in Tiberias — Task 1", "booklet": "קפיטריה בטבריה — מטלה 1",
+    "topics": ["Seconds and minutes", "Decide by Chance", "Attribute", "Expression delay EXPO(EatMean)", "Max Arrivals"] },
+  { "file": "mumbai-1.likearena", "title": "Mumbai Checkpoint — Task 1", "booklet": "מחסום מומבאי — מטלה 1",
+    "topics": ["Decide by Chance", "Batch", "Resource with capacity 2"] },
+  { "file": "inventory-1.likearena", "title": "Inventory — Task 1", "booklet": "מלאי (משתנים) — מטלה 1",
+    "topics": ["Variable with Report Statistics", "Hours per Day = 8", "Decide by Condition"] },
+  { "file": "machane-yehuda.likearena", "title": "Machane Yehuda Market", "booklet": "שוק מחנה יהודה",
+    "topics": ["Attribute = DISC", "Hold: Scan for Condition", "Variables", "Record (Count) by value"] }
+]

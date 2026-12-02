@@ -1,0 +1,251 @@
+{
+  "format": "likearena",
+  "formatVersion": 2,
+  "savedAt": "2026-12-02T00:00:00.000Z",
+  "model": {
+    "version": "1.0",
+    "metadata": {
+      "title": "Bank — Task 1",
+      "analyst": "LikeArena example (Shenkar booklet)",
+      "description": "Regular customers (20 per hour) and gold customers (6 per hour) arrive by a Poisson process. 4 tellers serve regular customers, NORM(10, 2) minutes; 4 tellers serve gold customers, NORM(22, 4) minutes. The run ends when 300 regular and 90 gold customers have been served."
+    },
+    "runSetup": {
+      "replications": 1,
+      "replicationLength": 0,
+      "timeUnit": "Minutes",
+      "baseTimeUnit": "Minutes",
+      "seed": 12345,
+      "warmupPeriod": 0,
+      "hoursPerDay": 24,
+      "terminateByCondition": true,
+      "terminateCondition": "NC(Regular Served) >= 300 .AND. NC(Gold Served) >= 90"
+    },
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "Create",
+        "position": {
+          "x": 60,
+          "y": 80
+        },
+        "config": {
+          "name": "Regulars In",
+          "entityType": "Regular",
+          "timeBetweenArrivals": {
+            "type": "EXPO",
+            "units": "Minutes",
+            "mean": 3
+          },
+          "entitiesPerArrival": 1,
+          "maxArrivals": -1,
+          "firstCreation": 0
+        }
+      },
+      {
+        "id": "n2",
+        "type": "Process",
+        "position": {
+          "x": 240,
+          "y": 80
+        },
+        "config": {
+          "name": "Regular Desk",
+          "type": "Standard",
+          "action": "Seize Delay Release",
+          "priority": "Medium(2)",
+          "resources": [
+            {
+              "resourceName": "Regular Tellers",
+              "quantity": 1
+            }
+          ],
+          "delayType": "NORM",
+          "delay": {
+            "type": "NORM",
+            "units": "Minutes",
+            "mean": 10,
+            "stdDev": 2
+          },
+          "units": "Minutes",
+          "allocation": "Value Added"
+        }
+      },
+      {
+        "id": "n3",
+        "type": "Record",
+        "position": {
+          "x": 420,
+          "y": 80
+        },
+        "config": {
+          "name": "Regular Done",
+          "type": "Count",
+          "value": "1",
+          "counterName": "Regular Served"
+        }
+      },
+      {
+        "id": "n4",
+        "type": "Create",
+        "position": {
+          "x": 60,
+          "y": 240
+        },
+        "config": {
+          "name": "Gold In",
+          "entityType": "Gold",
+          "timeBetweenArrivals": {
+            "type": "EXPO",
+            "units": "Minutes",
+            "mean": 10
+          },
+          "entitiesPerArrival": 1,
+          "maxArrivals": -1,
+          "firstCreation": 0
+        }
+      },
+      {
+        "id": "n5",
+        "type": "Process",
+        "position": {
+          "x": 240,
+          "y": 240
+        },
+        "config": {
+          "name": "Gold Desk",
+          "type": "Standard",
+          "action": "Seize Delay Release",
+          "priority": "Medium(2)",
+          "resources": [
+            {
+              "resourceName": "Gold Tellers",
+              "quantity": 1
+            }
+          ],
+          "delayType": "NORM",
+          "delay": {
+            "type": "NORM",
+            "units": "Minutes",
+            "mean": 22,
+            "stdDev": 4
+          },
+          "units": "Minutes",
+          "allocation": "Value Added"
+        }
+      },
+      {
+        "id": "n6",
+        "type": "Record",
+        "position": {
+          "x": 420,
+          "y": 240
+        },
+        "config": {
+          "name": "Gold Done",
+          "type": "Count",
+          "value": "1",
+          "counterName": "Gold Served"
+        }
+      },
+      {
+        "id": "n7",
+        "type": "Dispose",
+        "position": {
+          "x": 600,
+          "y": 160
+        },
+        "config": {
+          "name": "Leave Bank",
+          "recordEntityStatistics": true
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "source": "n1",
+        "target": "n2",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e2",
+        "source": "n2",
+        "target": "n3",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e3",
+        "source": "n3",
+        "target": "n7",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e4",
+        "source": "n4",
+        "target": "n5",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e5",
+        "source": "n5",
+        "target": "n6",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e6",
+        "source": "n6",
+        "target": "n7",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      }
+    ],
+    "dataModules": {
+      "entities": [
+        {
+          "name": "Regular",
+          "picture": "Person",
+          "initialPicture": "Person"
+        },
+        {
+          "name": "Gold",
+          "picture": "Yellow Ball",
+          "initialPicture": "Yellow Ball"
+        }
+      ],
+      "queues": [],
+      "resources": [
+        {
+          "name": "Regular Tellers",
+          "type": "Fixed Capacity",
+          "capacity": 4,
+          "costPerBusy": 0,
+          "costPerHour": 0,
+          "costPerUse": 0
+        },
+        {
+          "name": "Gold Tellers",
+          "type": "Fixed Capacity",
+          "capacity": 4,
+          "costPerBusy": 0,
+          "costPerHour": 0,
+          "costPerUse": 0
+        }
+      ],
+      "variables": [],
+      "schedules": [],
+      "sets": [],
+      "sequences": [],
+      "transporters": [],
+      "distances": [],
+      "conveyors": [],
+      "segments": [],
+      "files": [],
+      "failures": []
+    }
+  }
+}

@@ -1,0 +1,247 @@
+{
+  "format": "likearena",
+  "formatVersion": 2,
+  "savedAt": "2026-12-02T00:00:00.000Z",
+  "model": {
+    "version": "1.0",
+    "metadata": {
+      "title": "Inventory — Task 1",
+      "analyst": "LikeArena example (Shenkar booklet)",
+      "description": "Once every working day (8 hours) a shipment of 7 units arrives. Customers arrive by a Poisson process, one per hour, and each wants one unit; when the shop is empty they leave disappointed. Initial inventory 0. Run 20 days."
+    },
+    "runSetup": {
+      "replications": 1,
+      "replicationLength": 20,
+      "timeUnit": "Days",
+      "baseTimeUnit": "Hours",
+      "seed": 12345,
+      "warmupPeriod": 0,
+      "hoursPerDay": 8,
+      "terminateByCondition": false
+    },
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "Create",
+        "position": {
+          "x": 60,
+          "y": 60
+        },
+        "config": {
+          "name": "Shipments",
+          "entityType": "Shipment",
+          "timeBetweenArrivals": {
+            "type": "Constant",
+            "units": "Days",
+            "value": 1
+          },
+          "entitiesPerArrival": 1,
+          "maxArrivals": -1,
+          "firstCreation": 0
+        }
+      },
+      {
+        "id": "n2",
+        "type": "Assign",
+        "position": {
+          "x": 240,
+          "y": 60
+        },
+        "config": {
+          "name": "Unload",
+          "assignments": [
+            {
+              "type": "Variable",
+              "value": "Inventory + 7",
+              "variableName": "Inventory"
+            }
+          ]
+        }
+      },
+      {
+        "id": "n3",
+        "type": "Dispose",
+        "position": {
+          "x": 420,
+          "y": 60
+        },
+        "config": {
+          "name": "Unloaded",
+          "recordEntityStatistics": false
+        }
+      },
+      {
+        "id": "n4",
+        "type": "Create",
+        "position": {
+          "x": 60,
+          "y": 200
+        },
+        "config": {
+          "name": "Customers",
+          "entityType": "Customer",
+          "timeBetweenArrivals": {
+            "type": "EXPO",
+            "units": "Hours",
+            "mean": 1
+          },
+          "entitiesPerArrival": 1,
+          "maxArrivals": -1,
+          "firstCreation": 0
+        }
+      },
+      {
+        "id": "n5",
+        "type": "Decide",
+        "position": {
+          "x": 240,
+          "y": 200
+        },
+        "config": {
+          "name": "In Stock",
+          "type": "2-Way by Condition",
+          "condition": "Inventory >= 1"
+        }
+      },
+      {
+        "id": "n6",
+        "type": "Assign",
+        "position": {
+          "x": 420,
+          "y": 160
+        },
+        "config": {
+          "name": "Sell One",
+          "assignments": [
+            {
+              "type": "Variable",
+              "value": "Inventory - 1",
+              "variableName": "Inventory"
+            }
+          ]
+        }
+      },
+      {
+        "id": "n7",
+        "type": "Dispose",
+        "position": {
+          "x": 600,
+          "y": 160
+        },
+        "config": {
+          "name": "Served",
+          "recordEntityStatistics": true
+        }
+      },
+      {
+        "id": "n8",
+        "type": "Record",
+        "position": {
+          "x": 420,
+          "y": 280
+        },
+        "config": {
+          "name": "Count Missed",
+          "type": "Count",
+          "value": "1",
+          "counterName": "Disappointed"
+        }
+      },
+      {
+        "id": "n9",
+        "type": "Dispose",
+        "position": {
+          "x": 600,
+          "y": 280
+        },
+        "config": {
+          "name": "Left Empty",
+          "recordEntityStatistics": true
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "source": "n1",
+        "target": "n2",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e2",
+        "source": "n2",
+        "target": "n3",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e3",
+        "source": "n4",
+        "target": "n5",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e4",
+        "source": "n5",
+        "target": "n6",
+        "sourceHandle": "true",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e5",
+        "source": "n6",
+        "target": "n7",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e6",
+        "source": "n5",
+        "target": "n8",
+        "sourceHandle": "false",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e7",
+        "source": "n8",
+        "target": "n9",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      }
+    ],
+    "dataModules": {
+      "entities": [
+        {
+          "name": "Shipment",
+          "picture": "Package",
+          "initialPicture": "Package"
+        },
+        {
+          "name": "Customer",
+          "picture": "Person",
+          "initialPicture": "Person"
+        }
+      ],
+      "queues": [],
+      "resources": [],
+      "variables": [
+        {
+          "name": "Inventory",
+          "initialValue": 0,
+          "reportStatistics": true
+        }
+      ],
+      "schedules": [],
+      "sets": [],
+      "sequences": [],
+      "transporters": [],
+      "distances": [],
+      "conveyors": [],
+      "segments": [],
+      "files": [],
+      "failures": []
+    }
+  }
+}

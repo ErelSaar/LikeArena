@@ -17,6 +17,7 @@ import NamedViewsDialog from './dialogs/NamedViewsDialog';
 import FindDialog from './dialogs/FindDialog';
 import InputAnalyzerDialog from './dialogs/InputAnalyzerDialog';
 import ProcessAnalyzerDialog from './dialogs/ProcessAnalyzerDialog';
+import ExamplesDialog from './dialogs/ExamplesDialog';
 import { TRANSFER_SCHEMA } from '../modules/transferSchema';
 
 export default function DialogManager() {
@@ -65,6 +66,10 @@ export default function DialogManager() {
 
   if (openDialog === 'InputAnalyzer') {
     return <InputAnalyzerDialog onClose={ui.closeDialog} />;
+  }
+
+  if (openDialog === 'Examples') {
+    return <ExamplesDialog onClose={ui.closeDialog} />;
   }
 
   if (openDialog === 'NamedViews') {

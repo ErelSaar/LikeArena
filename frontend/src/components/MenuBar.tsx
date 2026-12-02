@@ -51,6 +51,7 @@ export default function MenuBar() {
       items: [
         { label: 'New', shortcut: 'Ctrl+N', action: () => { cmd.newModel(); } },
         { label: 'Open...', shortcut: shortcut('O'), action: () => { cmd.openModel(); } },
+        { label: 'Examples...', action: () => ui.openModuleDialog('Examples') },
         { separator: true },
         { label: 'Save', shortcut: shortcut('S'), action: () => { cmd.saveModel(); } },
         { label: 'Save As...', shortcut: shortcut('S', { shift: true }), action: () => { cmd.saveModelAs(); } },
@@ -132,6 +133,10 @@ export default function MenuBar() {
     {
       label: 'Help',
       items: [
+        { label: 'LikeArena Help', shortcut: 'F1', action: () => ui.openHelp('index') },
+        { label: 'Expressions', action: () => ui.openHelp('expressions') },
+        { label: 'Examples...', action: () => ui.openModuleDialog('Examples') },
+        { separator: true },
         { label: 'About LikeArena', action: () => ui.openModuleDialog('About') },
       ],
     },

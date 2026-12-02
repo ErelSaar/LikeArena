@@ -3,8 +3,8 @@
 ## CURRENT CHECKPOINT
 Upgrade plan in docs/UPGRADE_SPEC.md: ALL phases (A-G) COMPLETE (2026-12-02).
 Course booklet coverage: docs/BOOKLET_COVERAGE.md — every exercise supported, incl. animation.
-Arena comparison: docs/ARENA_COMPARISON.md. Items 1, 2, 3, 5, 7, 8, 9 DONE (2026-12-02).
-NEXT: item 11 (help + example models from the booklet), then 4 + 6 (see its order).
+Arena comparison: docs/ARENA_COMPARISON.md. Items 1, 2, 3, 5, 7, 8, 9, 11 DONE (2026-12-02).
+NEXT: items 4 + 6 (long-run animation, drawn movement paths).
 
 Both servers running:
 - Frontend: http://localhost:5173
@@ -76,6 +76,13 @@ Both servers running:
 - [x] /api/simulate logEvents=false for scenario runs; sequential runs with Stop; stale results detection
 - [x] Responses from report statistics, average ± half width, best / not-different marking, paired-t / Welch comparison, CI chart
 - [x] Scenarios saved in the model file; tests: 174 pytest, 84 Vitest, 48 Playwright
+
+## Arena comparison item 11 — help and booklet examples (COMPLETE)
+- [x] 6 examples in frontend/public/examples (index: frontend/src/help/examples.json) with the booklet's data:
+      Bank 1, Falafel 3, Cafeteria 1, Mumbai 1, Inventory 1, Machane Yehuda. Factory left out (routing table is an image).
+- [x] File / Help > Examples opens one as a new unsaved model; backend/tests/test_examples.py runs each one
+- [x] Help window: topic per module + Getting Started, Expressions, Running; F1 (dialog / selection), Help buttons
+- [x] Tests: 190 pytest, 104 Vitest, 55 Playwright
 
 ## Arena comparison items 7 + 9 — expressions and per-replication report (COMPLETE)
 - [x] POST /api/expression: compiles expressions with Check Model's parser and names; returns the model names

@@ -1,0 +1,341 @@
+{
+  "format": "likearena",
+  "formatVersion": 2,
+  "savedAt": "2026-12-02T00:00:00.000Z",
+  "model": {
+    "version": "1.0",
+    "metadata": {
+      "title": "Cafeteria in Tiberias — Task 1",
+      "analyst": "LikeArena example (Shenkar booklet)",
+      "description": "Diners arrive every UNIF(10, 50) seconds; 40% go to the meat counter (UNIF(30, 90) seconds), the rest to the dairy counter (UNIF(15, 75) seconds). Then they pay at the cashier (UNIF(10, 35) seconds) and wait for one of 15 tables. A meat meal takes EXPO(10) minutes, a dairy meal EXPO(7) minutes. 100 diners arrive; the run ends when all have left."
+    },
+    "runSetup": {
+      "replications": 1,
+      "replicationLength": 0,
+      "timeUnit": "Minutes",
+      "baseTimeUnit": "Minutes",
+      "seed": 12345,
+      "warmupPeriod": 0,
+      "hoursPerDay": 24,
+      "terminateByCondition": false
+    },
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "Create",
+        "position": {
+          "x": 60,
+          "y": 140
+        },
+        "config": {
+          "name": "Diners",
+          "entityType": "Diner",
+          "timeBetweenArrivals": {
+            "type": "UNIF",
+            "units": "Seconds",
+            "min": 10,
+            "max": 50
+          },
+          "entitiesPerArrival": 1,
+          "maxArrivals": 100,
+          "firstCreation": 0
+        }
+      },
+      {
+        "id": "n2",
+        "type": "Decide",
+        "position": {
+          "x": 240,
+          "y": 140
+        },
+        "config": {
+          "name": "Is Meat",
+          "type": "2-Way by Chance",
+          "percentTrue": 40
+        }
+      },
+      {
+        "id": "n3",
+        "type": "Assign",
+        "position": {
+          "x": 420,
+          "y": 60
+        },
+        "config": {
+          "name": "Meat Meal",
+          "assignments": [
+            {
+              "type": "Attribute",
+              "value": "10",
+              "attributeName": "EatMean"
+            }
+          ]
+        }
+      },
+      {
+        "id": "n4",
+        "type": "Process",
+        "position": {
+          "x": 600,
+          "y": 60
+        },
+        "config": {
+          "name": "Meat Desk",
+          "type": "Standard",
+          "action": "Seize Delay Release",
+          "priority": "Medium(2)",
+          "resources": [
+            {
+              "resourceName": "Meat Server",
+              "quantity": 1
+            }
+          ],
+          "delayType": "UNIF",
+          "delay": {
+            "type": "UNIF",
+            "units": "Seconds",
+            "min": 30,
+            "max": 90
+          },
+          "units": "Seconds",
+          "allocation": "Value Added"
+        }
+      },
+      {
+        "id": "n5",
+        "type": "Assign",
+        "position": {
+          "x": 420,
+          "y": 220
+        },
+        "config": {
+          "name": "Dairy Meal",
+          "assignments": [
+            {
+              "type": "Attribute",
+              "value": "7",
+              "attributeName": "EatMean"
+            }
+          ]
+        }
+      },
+      {
+        "id": "n6",
+        "type": "Process",
+        "position": {
+          "x": 600,
+          "y": 220
+        },
+        "config": {
+          "name": "Dairy Desk",
+          "type": "Standard",
+          "action": "Seize Delay Release",
+          "priority": "Medium(2)",
+          "resources": [
+            {
+              "resourceName": "Dairy Server",
+              "quantity": 1
+            }
+          ],
+          "delayType": "UNIF",
+          "delay": {
+            "type": "UNIF",
+            "units": "Seconds",
+            "min": 15,
+            "max": 75
+          },
+          "units": "Seconds",
+          "allocation": "Value Added"
+        }
+      },
+      {
+        "id": "n7",
+        "type": "Process",
+        "position": {
+          "x": 780,
+          "y": 140
+        },
+        "config": {
+          "name": "Pay",
+          "type": "Standard",
+          "action": "Seize Delay Release",
+          "priority": "Medium(2)",
+          "resources": [
+            {
+              "resourceName": "Cashier",
+              "quantity": 1
+            }
+          ],
+          "delayType": "UNIF",
+          "delay": {
+            "type": "UNIF",
+            "units": "Seconds",
+            "min": 10,
+            "max": 35
+          },
+          "units": "Seconds",
+          "allocation": "Value Added"
+        }
+      },
+      {
+        "id": "n8",
+        "type": "Process",
+        "position": {
+          "x": 960,
+          "y": 140
+        },
+        "config": {
+          "name": "Eat",
+          "type": "Standard",
+          "action": "Seize Delay Release",
+          "priority": "Medium(2)",
+          "resources": [
+            {
+              "resourceName": "Table",
+              "quantity": 1
+            }
+          ],
+          "delayType": "Expression",
+          "delay": {
+            "type": "Expression",
+            "units": "Minutes",
+            "expression": "EXPO(EatMean)"
+          },
+          "units": "Minutes",
+          "allocation": "Value Added"
+        }
+      },
+      {
+        "id": "n9",
+        "type": "Dispose",
+        "position": {
+          "x": 1140,
+          "y": 140
+        },
+        "config": {
+          "name": "Leave",
+          "recordEntityStatistics": true
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "source": "n1",
+        "target": "n2",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e2",
+        "source": "n2",
+        "target": "n3",
+        "sourceHandle": "true",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e3",
+        "source": "n2",
+        "target": "n5",
+        "sourceHandle": "false",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e4",
+        "source": "n3",
+        "target": "n4",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e5",
+        "source": "n4",
+        "target": "n7",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e6",
+        "source": "n5",
+        "target": "n6",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e7",
+        "source": "n6",
+        "target": "n7",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e8",
+        "source": "n7",
+        "target": "n8",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e9",
+        "source": "n8",
+        "target": "n9",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      }
+    ],
+    "dataModules": {
+      "entities": [
+        {
+          "name": "Diner",
+          "picture": "Person",
+          "initialPicture": "Person"
+        }
+      ],
+      "queues": [],
+      "resources": [
+        {
+          "name": "Meat Server",
+          "type": "Fixed Capacity",
+          "capacity": 1,
+          "costPerBusy": 0,
+          "costPerHour": 0,
+          "costPerUse": 0
+        },
+        {
+          "name": "Dairy Server",
+          "type": "Fixed Capacity",
+          "capacity": 1,
+          "costPerBusy": 0,
+          "costPerHour": 0,
+          "costPerUse": 0
+        },
+        {
+          "name": "Cashier",
+          "type": "Fixed Capacity",
+          "capacity": 1,
+          "costPerBusy": 0,
+          "costPerHour": 0,
+          "costPerUse": 0
+        },
+        {
+          "name": "Table",
+          "type": "Fixed Capacity",
+          "capacity": 15,
+          "costPerBusy": 0,
+          "costPerHour": 0,
+          "costPerUse": 0
+        }
+      ],
+      "variables": [],
+      "schedules": [],
+      "sets": [],
+      "sequences": [],
+      "transporters": [],
+      "distances": [],
+      "conveyors": [],
+      "segments": [],
+      "files": [],
+      "failures": []
+    }
+  }
+}

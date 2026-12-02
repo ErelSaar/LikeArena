@@ -1,0 +1,325 @@
+{
+  "format": "likearena",
+  "formatVersion": 2,
+  "savedAt": "2026-12-02T00:00:00.000Z",
+  "model": {
+    "version": "1.0",
+    "metadata": {
+      "title": "Machane Yehuda Market",
+      "analyst": "LikeArena example (Shenkar booklet)",
+      "description": "A family arrives every EXPO(1) minute; its size is 1-5 (DISC). If more than 30 people wait at the entrance the family goes home. Inside, a family stays NORM(30, 8) minutes. When more than 50 people are inside the market closes (Hold: Scan for Condition Open == 1) and opens again below 25. Run 12 hours."
+    },
+    "runSetup": {
+      "replications": 1,
+      "replicationLength": 12,
+      "timeUnit": "Hours",
+      "baseTimeUnit": "Minutes",
+      "seed": 12345,
+      "warmupPeriod": 0,
+      "hoursPerDay": 24,
+      "terminateByCondition": false
+    },
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "Create",
+        "position": {
+          "x": 60,
+          "y": 120
+        },
+        "config": {
+          "name": "Families",
+          "entityType": "Family",
+          "timeBetweenArrivals": {
+            "type": "EXPO",
+            "units": "Minutes",
+            "mean": 1
+          },
+          "entitiesPerArrival": 1,
+          "maxArrivals": -1,
+          "firstCreation": 0
+        }
+      },
+      {
+        "id": "n2",
+        "type": "Assign",
+        "position": {
+          "x": 240,
+          "y": 120
+        },
+        "config": {
+          "name": "Family Size",
+          "assignments": [
+            {
+              "type": "Attribute",
+              "value": "DISC(0.5, 1, 0.7, 2, 0.85, 3, 0.9, 4, 1.0, 5)",
+              "attributeName": "Size"
+            }
+          ]
+        }
+      },
+      {
+        "id": "n3",
+        "type": "Decide",
+        "position": {
+          "x": 420,
+          "y": 120
+        },
+        "config": {
+          "name": "Queue > 30",
+          "type": "2-Way by Condition",
+          "condition": "InQueue > 30"
+        }
+      },
+      {
+        "id": "n4",
+        "type": "Record",
+        "position": {
+          "x": 600,
+          "y": 40
+        },
+        "config": {
+          "name": "Count Home",
+          "type": "Count",
+          "value": "Size",
+          "counterName": "People Went Home"
+        }
+      },
+      {
+        "id": "n5",
+        "type": "Dispose",
+        "position": {
+          "x": 780,
+          "y": 40
+        },
+        "config": {
+          "name": "Go Home",
+          "recordEntityStatistics": true
+        }
+      },
+      {
+        "id": "n6",
+        "type": "Assign",
+        "position": {
+          "x": 600,
+          "y": 200
+        },
+        "config": {
+          "name": "Join Queue",
+          "assignments": [
+            {
+              "type": "Variable",
+              "value": "InQueue + Size",
+              "variableName": "InQueue"
+            }
+          ]
+        }
+      },
+      {
+        "id": "n7",
+        "type": "Hold",
+        "position": {
+          "x": 780,
+          "y": 200
+        },
+        "config": {
+          "name": "Entrance",
+          "type": "Scan for Condition",
+          "waitForValue": "1",
+          "limit": "",
+          "condition": "Open == 1"
+        }
+      },
+      {
+        "id": "n8",
+        "type": "Assign",
+        "position": {
+          "x": 960,
+          "y": 200
+        },
+        "config": {
+          "name": "Enter Market",
+          "assignments": [
+            {
+              "type": "Variable",
+              "value": "InQueue - Size",
+              "variableName": "InQueue"
+            },
+            {
+              "type": "Variable",
+              "value": "People + Size",
+              "variableName": "People"
+            },
+            {
+              "type": "Variable",
+              "value": "Open * (People <= 50) + (1 - Open) * (People < 25)",
+              "variableName": "Open"
+            }
+          ]
+        }
+      },
+      {
+        "id": "n9",
+        "type": "Delay",
+        "position": {
+          "x": 600,
+          "y": 320
+        },
+        "config": {
+          "name": "Shopping",
+          "delay": {
+            "type": "NORM",
+            "units": "Minutes",
+            "mean": 30,
+            "stdDev": 8
+          },
+          "allocation": "Value Added"
+        }
+      },
+      {
+        "id": "n10",
+        "type": "Assign",
+        "position": {
+          "x": 780,
+          "y": 320
+        },
+        "config": {
+          "name": "Leave Market",
+          "assignments": [
+            {
+              "type": "Variable",
+              "value": "People - Size",
+              "variableName": "People"
+            },
+            {
+              "type": "Variable",
+              "value": "Open * (People <= 50) + (1 - Open) * (People < 25)",
+              "variableName": "Open"
+            }
+          ]
+        }
+      },
+      {
+        "id": "n11",
+        "type": "Dispose",
+        "position": {
+          "x": 960,
+          "y": 320
+        },
+        "config": {
+          "name": "Leave",
+          "recordEntityStatistics": true
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "source": "n1",
+        "target": "n2",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e2",
+        "source": "n2",
+        "target": "n3",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e3",
+        "source": "n3",
+        "target": "n4",
+        "sourceHandle": "true",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e4",
+        "source": "n4",
+        "target": "n5",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e5",
+        "source": "n3",
+        "target": "n6",
+        "sourceHandle": "false",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e6",
+        "source": "n6",
+        "target": "n7",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e7",
+        "source": "n7",
+        "target": "n8",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e8",
+        "source": "n8",
+        "target": "n9",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e9",
+        "source": "n9",
+        "target": "n10",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e10",
+        "source": "n10",
+        "target": "n11",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      }
+    ],
+    "dataModules": {
+      "entities": [
+        {
+          "name": "Family",
+          "picture": "Person",
+          "initialPicture": "Person"
+        }
+      ],
+      "queues": [],
+      "resources": [],
+      "variables": [
+        {
+          "name": "People",
+          "initialValue": 0,
+          "reportStatistics": true
+        },
+        {
+          "name": "InQueue",
+          "initialValue": 0,
+          "reportStatistics": true
+        },
+        {
+          "name": "Open",
+          "initialValue": 1,
+          "reportStatistics": false
+        }
+      ],
+      "schedules": [],
+      "sets": [],
+      "sequences": [],
+      "transporters": [],
+      "distances": [],
+      "conveyors": [],
+      "segments": [],
+      "files": [],
+      "failures": []
+    }
+  }
+}

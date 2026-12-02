@@ -1,0 +1,242 @@
+{
+  "format": "likearena",
+  "formatVersion": 2,
+  "savedAt": "2026-12-02T00:00:00.000Z",
+  "model": {
+    "version": "1.0",
+    "metadata": {
+      "title": "Mumbai Checkpoint — Task 1",
+      "analyst": "LikeArena example (Shenkar booklet)",
+      "description": "Tourists arrive every EXPO(5) minutes from 6:00 (time 0). Two inspectors check them, NORM(8, 2) minutes; 85% pass and the rest are sent back to the city. Passed tourists wait until a minibus of 10 fills; the minibus is X-rayed for one hour (one machine) and leaves for the terminal. Run 10 hours."
+    },
+    "runSetup": {
+      "replications": 1,
+      "replicationLength": 10,
+      "timeUnit": "Hours",
+      "baseTimeUnit": "Minutes",
+      "seed": 12345,
+      "warmupPeriod": 0,
+      "hoursPerDay": 24,
+      "terminateByCondition": false
+    },
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "Create",
+        "position": {
+          "x": 60,
+          "y": 120
+        },
+        "config": {
+          "name": "Tourists",
+          "entityType": "Tourist",
+          "timeBetweenArrivals": {
+            "type": "EXPO",
+            "units": "Minutes",
+            "mean": 5
+          },
+          "entitiesPerArrival": 1,
+          "maxArrivals": -1,
+          "firstCreation": 0
+        }
+      },
+      {
+        "id": "n2",
+        "type": "Process",
+        "position": {
+          "x": 240,
+          "y": 120
+        },
+        "config": {
+          "name": "Inspection",
+          "type": "Standard",
+          "action": "Seize Delay Release",
+          "priority": "Medium(2)",
+          "resources": [
+            {
+              "resourceName": "Inspector",
+              "quantity": 1
+            }
+          ],
+          "delayType": "NORM",
+          "delay": {
+            "type": "NORM",
+            "units": "Minutes",
+            "mean": 8,
+            "stdDev": 2
+          },
+          "units": "Minutes",
+          "allocation": "Value Added"
+        }
+      },
+      {
+        "id": "n3",
+        "type": "Decide",
+        "position": {
+          "x": 420,
+          "y": 120
+        },
+        "config": {
+          "name": "Passed",
+          "type": "2-Way by Chance",
+          "percentTrue": 85
+        }
+      },
+      {
+        "id": "n4",
+        "type": "Batch",
+        "position": {
+          "x": 600,
+          "y": 60
+        },
+        "config": {
+          "name": "Fill Minibus",
+          "type": "Permanent",
+          "batchSize": 10,
+          "rule": "Any Entity",
+          "saveCriterion": "Last",
+          "representativeEntityType": "Minibus"
+        }
+      },
+      {
+        "id": "n5",
+        "type": "Process",
+        "position": {
+          "x": 780,
+          "y": 60
+        },
+        "config": {
+          "name": "X-Ray",
+          "type": "Standard",
+          "action": "Seize Delay Release",
+          "priority": "Medium(2)",
+          "resources": [
+            {
+              "resourceName": "X-Ray Machine",
+              "quantity": 1
+            }
+          ],
+          "delayType": "Constant",
+          "delay": {
+            "type": "Constant",
+            "units": "Minutes",
+            "value": 60
+          },
+          "units": "Minutes",
+          "allocation": "Value Added"
+        }
+      },
+      {
+        "id": "n6",
+        "type": "Dispose",
+        "position": {
+          "x": 960,
+          "y": 60
+        },
+        "config": {
+          "name": "Terminal",
+          "recordEntityStatistics": true
+        }
+      },
+      {
+        "id": "n7",
+        "type": "Dispose",
+        "position": {
+          "x": 600,
+          "y": 220
+        },
+        "config": {
+          "name": "Back to City",
+          "recordEntityStatistics": true
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "source": "n1",
+        "target": "n2",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e2",
+        "source": "n2",
+        "target": "n3",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e3",
+        "source": "n3",
+        "target": "n4",
+        "sourceHandle": "true",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e4",
+        "source": "n4",
+        "target": "n5",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e5",
+        "source": "n5",
+        "target": "n6",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e6",
+        "source": "n3",
+        "target": "n7",
+        "sourceHandle": "false",
+        "targetHandle": "in"
+      }
+    ],
+    "dataModules": {
+      "entities": [
+        {
+          "name": "Tourist",
+          "picture": "Person",
+          "initialPicture": "Person"
+        },
+        {
+          "name": "Minibus",
+          "picture": "Truck",
+          "initialPicture": "Truck"
+        }
+      ],
+      "queues": [],
+      "resources": [
+        {
+          "name": "Inspector",
+          "type": "Fixed Capacity",
+          "capacity": 2,
+          "costPerBusy": 0,
+          "costPerHour": 0,
+          "costPerUse": 0
+        },
+        {
+          "name": "X-Ray Machine",
+          "type": "Fixed Capacity",
+          "capacity": 1,
+          "costPerBusy": 0,
+          "costPerHour": 0,
+          "costPerUse": 0
+        }
+      ],
+      "variables": [],
+      "schedules": [],
+      "sets": [],
+      "sequences": [],
+      "transporters": [],
+      "distances": [],
+      "conveyors": [],
+      "segments": [],
+      "files": [],
+      "failures": []
+    }
+  }
+}

@@ -1,0 +1,279 @@
+{
+  "format": "likearena",
+  "formatVersion": 2,
+  "savedAt": "2026-12-02T00:00:00.000Z",
+  "model": {
+    "version": "1.0",
+    "metadata": {
+      "title": "Falafel — Task 3",
+      "analyst": "LikeArena example (Shenkar booklet)",
+      "description": "A bus arrives every 8 minutes with 2-5 hungry passengers (DISC). At most 7 customers may be in the shop; a customer who cannot enter goes to the competitor. One seller serves NORM(2, 0.5) minutes (order and pay), then the customer eats NORM(8, 1.5) minutes. Run 8 hours."
+    },
+    "runSetup": {
+      "replications": 1,
+      "replicationLength": 8,
+      "timeUnit": "Hours",
+      "baseTimeUnit": "Minutes",
+      "seed": 12345,
+      "warmupPeriod": 0,
+      "hoursPerDay": 24,
+      "terminateByCondition": false
+    },
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "Create",
+        "position": {
+          "x": 60,
+          "y": 120
+        },
+        "config": {
+          "name": "Bus Arrives",
+          "entityType": "Customer",
+          "timeBetweenArrivals": {
+            "type": "Constant",
+            "units": "Minutes",
+            "value": 8
+          },
+          "entitiesPerArrival": "DISC(0.3, 2, 0.7, 3, 0.95, 4, 1.0, 5)",
+          "maxArrivals": -1,
+          "firstCreation": 0
+        }
+      },
+      {
+        "id": "n2",
+        "type": "Decide",
+        "position": {
+          "x": 240,
+          "y": 120
+        },
+        "config": {
+          "name": "Has Room",
+          "type": "2-Way by Condition",
+          "condition": "InShop < 7"
+        }
+      },
+      {
+        "id": "n3",
+        "type": "Assign",
+        "position": {
+          "x": 420,
+          "y": 60
+        },
+        "config": {
+          "name": "Enter Shop",
+          "assignments": [
+            {
+              "type": "Variable",
+              "value": "InShop + 1",
+              "variableName": "InShop"
+            }
+          ]
+        }
+      },
+      {
+        "id": "n4",
+        "type": "Process",
+        "position": {
+          "x": 600,
+          "y": 60
+        },
+        "config": {
+          "name": "Order & Pay",
+          "type": "Standard",
+          "action": "Seize Delay Release",
+          "priority": "Medium(2)",
+          "resources": [
+            {
+              "resourceName": "Seller",
+              "quantity": 1
+            }
+          ],
+          "delayType": "NORM",
+          "delay": {
+            "type": "NORM",
+            "units": "Minutes",
+            "mean": 2,
+            "stdDev": 0.5
+          },
+          "units": "Minutes",
+          "allocation": "Value Added"
+        }
+      },
+      {
+        "id": "n5",
+        "type": "Process",
+        "position": {
+          "x": 780,
+          "y": 60
+        },
+        "config": {
+          "name": "Eat",
+          "type": "Standard",
+          "action": "Delay",
+          "priority": "Medium(2)",
+          "resources": [],
+          "delayType": "NORM",
+          "delay": {
+            "type": "NORM",
+            "units": "Minutes",
+            "mean": 8,
+            "stdDev": 1.5
+          },
+          "units": "Minutes",
+          "allocation": "Value Added"
+        }
+      },
+      {
+        "id": "n6",
+        "type": "Assign",
+        "position": {
+          "x": 960,
+          "y": 60
+        },
+        "config": {
+          "name": "Leave Shop",
+          "assignments": [
+            {
+              "type": "Variable",
+              "value": "InShop - 1",
+              "variableName": "InShop"
+            }
+          ]
+        }
+      },
+      {
+        "id": "n7",
+        "type": "Dispose",
+        "position": {
+          "x": 1140,
+          "y": 60
+        },
+        "config": {
+          "name": "Satisfied",
+          "recordEntityStatistics": true
+        }
+      },
+      {
+        "id": "n8",
+        "type": "Record",
+        "position": {
+          "x": 420,
+          "y": 220
+        },
+        "config": {
+          "name": "Count Hungry",
+          "type": "Count",
+          "value": "1",
+          "counterName": "Went Hungry"
+        }
+      },
+      {
+        "id": "n9",
+        "type": "Dispose",
+        "position": {
+          "x": 600,
+          "y": 220
+        },
+        "config": {
+          "name": "Competitor",
+          "recordEntityStatistics": true
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "source": "n1",
+        "target": "n2",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e2",
+        "source": "n2",
+        "target": "n3",
+        "sourceHandle": "true",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e3",
+        "source": "n3",
+        "target": "n4",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e4",
+        "source": "n4",
+        "target": "n5",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e5",
+        "source": "n5",
+        "target": "n6",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e6",
+        "source": "n6",
+        "target": "n7",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e7",
+        "source": "n2",
+        "target": "n8",
+        "sourceHandle": "false",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e8",
+        "source": "n8",
+        "target": "n9",
+        "sourceHandle": "out",
+        "targetHandle": "in"
+      }
+    ],
+    "dataModules": {
+      "entities": [
+        {
+          "name": "Customer",
+          "picture": "Man",
+          "initialPicture": "Man"
+        }
+      ],
+      "queues": [],
+      "resources": [
+        {
+          "name": "Seller",
+          "type": "Fixed Capacity",
+          "capacity": 1,
+          "costPerBusy": 0,
+          "costPerHour": 0,
+          "costPerUse": 0
+        }
+      ],
+      "variables": [
+        {
+          "name": "InShop",
+          "initialValue": 0,
+          "reportStatistics": true
+        }
+      ],
+      "schedules": [],
+      "sets": [],
+      "sequences": [],
+      "transporters": [],
+      "distances": [],
+      "conveyors": [],
+      "segments": [],
+      "files": [],
+      "failures": []
+    }
+  }
+}

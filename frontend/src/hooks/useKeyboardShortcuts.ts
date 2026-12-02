@@ -4,6 +4,7 @@ import { useModelStore, isRunLocked } from '../store/modelStore';
 import { useRunStore } from '../store/runStore';
 import * as cmd from '../commands';
 import { setViewport } from '../editor/viewportBridge';
+import { helpTopicForDialog, topicForModule } from '../help/helpTopics';
 
 /** True when the key event should be left to a text field (native undo, typing). */
 export function isEditableTarget(target: EventTarget | null): boolean {
@@ -36,6 +37,15 @@ export function handleShortcut(e: KeyboardEvent): boolean {
     if (key === 's') { e.preventDefault(); if (!ui.openDialog) (e.shiftKey ? cmd.saveModelAs : cmd.saveModel)(); return true; }
     if (key === 'o') { e.preventDefault(); if (!ui.openDialog) cmd.openModel(); return true; }
     if (key === 'n' && e.ctrlKey) { e.preventDefault(); if (!ui.openDialog) cmd.newModel(); return true; }
+  }
+
+  // Help (F1): the open module dialog's module, else the one selected module, else the index.
+  if (e.key === 'F1' && !mod) {
+    e.preventDefault();
+    const sel = useModelStore.getState().selectedNodeIds;
+    const node = sel.length === 1 ? useModelStore.getState().model.nodes.find(n => n.id === sel[0]) : undefined;
+    ui.openHelp(ui.openDialog ? helpTopicForDialog(ui.openDialog) : topicForModule(node?.type));
+    return true;
   }
 
   if (e.key === 'F4' && !mod) {
