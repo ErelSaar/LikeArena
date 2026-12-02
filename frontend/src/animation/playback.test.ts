@@ -78,4 +78,61 @@ describe('animation playback', () => {
     expect(s.entities.find(e => e.id === 'e4')!.type).toBe('Box');
     expect(s.resources.M).toEqual({ busy: 0, capacity: 3, failed: true });
   });
+
+  it('plays a log that arrives in pages exactly like the whole log', () => {
+    const whole = new Playback(SERVICE, opts, 10);
+    const paged = new Playback(SERVICE.slice(0, 6), opts, 10);
+    paged.more = true;
+    paged.advanceTo(5);                       // waits at the last loaded event (t = 1)
+    expect(paged.currentTime).toBe(1);
+    expect(paged.waitingForEvents).toBe(true);
+    expect(paged.finished).toBe(false);
+    paged.append(SERVICE.slice(6, 10));
+    paged.advanceTo(2);
+    paged.append(SERVICE.slice(10));         // the shown events are forgotten
+    paged.more = false;
+    for (const t of [2.5, 4, 10]) {
+      whole.advanceTo(t);
+      paged.advanceTo(t);
+      expect(paged.snapshot()).toEqual(whole.snapshot());
+    }
+    expect(paged.finished).toBe(true);
+    paged.advanceTo(1);                       // the start of a paged log is no longer kept
+    expect(paged.currentTime).toBe(10);
+  });
+
+  it('starts travel at the station it leaves and completes a conveyor trip from the next page', () => {
+    const stations = { stationNodes: { a: 'sa', b: 'sb' }, resources: {} };
+    const p = new Playback([ev(0, 'e1', 'create', 'c'), ev(0, 'e1', 'convey', 'cv', { frm: 'A', to: 'B', conveyor: 'Belt' })], stations, 20);
+    p.more = true;
+    p.advanceTo(0);
+    let e1 = p.snapshot().entities[0];
+    expect(e1.travel).toEqual({ from: 'sa', to: 'sb', start: 0, end: Infinity, conveyor: 'Belt' });
+    p.append([ev(8, 'e1', 'station', 'sb')]);
+    p.advanceTo(0);
+    e1 = p.snapshot().entities[0];
+    expect(e1.travel!.end).toBe(8);
+    expect(travelProgress(e1, 2)).toBe(0.25);
+  });
+
+  it('tracks transporter vehicles: parked, moving empty and moving loaded', () => {
+    const stations = { stationNodes: { a: 'sa', b: 'sb' }, resources: {} };
+    const p = new Playback([
+      ev(0, '', 'vehicle', '', { transporter: 'Forklift', unit: 1, frm: 'A', to: 'A', duration: 0 }),
+      ev(0, '', 'vehicle', '', { transporter: 'Forklift', unit: 2, frm: 'B', to: 'B', duration: 0 }),
+      ev(1, '', 'vehicle', '', { transporter: 'Forklift', unit: 2, frm: 'B', to: 'A', duration: 2 }),
+      ev(3, '', 'vehicle', '', { transporter: 'Forklift', unit: 2, frm: 'A', to: 'B', duration: 2, loaded: 'e1' }),
+      ev(4, '', 'vehicle', '', { transporter: 'Ghost', unit: 1, frm: 'X', to: 'Y', duration: 1 }),
+    ], stations, 10);
+    p.advanceTo(0);
+    expect(p.snapshot().vehicles.map(v => [v.key, v.at, v.travel])).toEqual([['Forklift#1', 'sa', undefined], ['Forklift#2', 'sb', undefined]]);
+    p.advanceTo(2);
+    const empty = p.snapshot().vehicles[1];
+    expect(empty.travel).toEqual({ from: 'sb', to: 'sa', start: 1, end: 3 });
+    expect(travelProgress(empty, 2)).toBe(0.5);
+    p.advanceTo(4);
+    const loaded = p.snapshot().vehicles;
+    expect(loaded).toHaveLength(2);           // no Station modules for Ghost: not drawn
+    expect(loaded[1]).toMatchObject({ at: 'sb', loaded: 'e1', travel: { from: 'sa', to: 'sb', start: 3, end: 5 } });
+  });
 });

@@ -291,7 +291,10 @@ async function computeRun(): Promise<boolean> {
   const result = body as { results: SimResults; events: SimEvent[]; warnings?: RunIssue[]; eventsTruncated?: boolean };
   const warnings = result.warnings ?? [];
   useRunStore.getState().finishRun(result.results, result.events ?? [], warnings, documentName(), !!result.eventsTruncated);
-  anim.load(result.events ?? [], doc, result.results.endTimes[0] ?? 0, () => { void onRunFinished(); });
+  const events = result.events ?? [];
+  // A long run's log continues in pages (/api/events) from the event after the first page.
+  anim.load(events, doc, result.results.endTimes[0] ?? 0, () => { void onRunFinished(); },
+    result.eventsTruncated ? events.length : null);
   // Default speed: replication 1 plays in about a minute.
   const end = result.results.endTimes[0] ?? 0;
   if (end > 0) useRunStore.getState().setSpeed(Math.max(0.01, end / 60));
@@ -305,7 +308,7 @@ async function onRunFinished(): Promise<void> {
   const nw = r.warnings.length;
   status(`Simulation complete: ${n} replication${n === 1 ? '' : 's'}.${nw ? ` ${nw} warning(s) — see the report.` : ''}`);
   const truncated = r.eventsTruncated
-    ? '\n\nThe animation showed only the first part of replication 1 (the event log is limited); the results cover the whole run.'
+    ? '\n\nThe animation showed only the first part of replication 1 (the rest of its event log could not be loaded); the results cover the whole run.'
     : '';
   const answer = await ui().showMessageBox({
     title: 'LikeArena',
@@ -331,7 +334,7 @@ export async function stepSimulation(): Promise<void> {
   const st = useRunStore.getState().status;
   if (st === 'running') return;
   if (!isAnimating() && !(await computeRun())) return;
-  anim.step();
+  await anim.step();
 }
 
 /** Run > Pause (Esc while running). */

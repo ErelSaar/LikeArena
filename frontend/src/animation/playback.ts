@@ -7,6 +7,10 @@ import type { SimEvent } from '../store/runStore';
 // replays its events. State is a pure function of the events with time <= t,
 // so what is shown never depends on the frame rate (CLAUDE.md rule 6), and
 // Step / Fast-Forward simply move t.
+//
+// Long runs arrive in pages (POST /api/events): append() adds the next page
+// while the animation plays, and while more pages are expected the clock
+// cannot pass the last event loaded (it waits for the page).
 // ---------------------------------------------------------------------------
 
 export type EntityPhase = 'here' | 'queue' | 'busy' | 'delay' | 'travel';
@@ -19,14 +23,27 @@ export interface AnimEntity {
   since: number;
   /** Picture from the server (Initial Picture of its type, or Assign Picture); '' = not sent. */
   picture: string;
-  /** For 'travel': from module, to module and time interval (interpolate positions). */
-  travel?: { from: string; to: string; start: number; end: number };
+  /** For 'travel': from module, to module and time interval (interpolate positions); a conveyed entity follows its conveyor's segments. */
+  travel?: { from: string; to: string; start: number; end: number; conveyor?: string };
 }
 
 export interface AnimResource {
   busy: number;
   capacity: number;
   failed: boolean;
+}
+
+/** A transporter unit (Arena transporter picture): parked at a station or moving between two. */
+export interface AnimVehicle {
+  /** "Forklift#1" */
+  key: string;
+  transporter: string;
+  unit: number;
+  /** Station module where it is, or where it is going. */
+  at: string;
+  travel?: { from: string; to: string; start: number; end: number };
+  /** Entity it carries (Transport), if any. */
+  loaded?: string;
 }
 
 export interface AnimSnapshot {
@@ -38,6 +55,7 @@ export interface AnimSnapshot {
   created: Record<string, number>;
   disposed: Record<string, number>;
   resources: Record<string, AnimResource>;
+  vehicles: AnimVehicle[];
   /** Values of Animate expressions: key "objectId:index" -> samples (time, value) up to now. */
   watch: Record<string, { t: number[]; v: number[] }>;
   /** Entity events applied by the last Step (or advance): highlighted while paused. */
@@ -63,11 +81,19 @@ const TRAVEL_ACTIONS = new Set(['route', 'transport', 'convey']);
 const SERVICE_PHASES = new Set<EntityPhase>(['busy', 'delay']);
 
 export class Playback {
-  readonly events: SimEvent[];
   readonly endTime: number;
+  /** More events will be appended (a later page of the event log). */
+  more = false;
+  private events: SimEvent[] = [];
   private readonly opts: PlaybackOptions;
   /** For each event: time of the same entity's next event (end of a travel or delay). */
-  private readonly nextTime: number[];
+  private nextTime: number[] = [];
+  /** Entity -> index of its last loaded event (to fill in nextTime when a page is appended). */
+  private lastIndex = new Map<string, number>();
+  /** Travelling entities whose arrival is in a page not loaded yet. */
+  private openTravel = new Set<string>();
+  /** Events already shown and forgotten (pages); the playback can then no longer go back. */
+  private dropped = 0;
   private index = 0;
   private time = 0;
   private entities = new Map<string, AnimEntity>();
@@ -76,23 +102,61 @@ export class Playback {
   private created: Record<string, number> = {};
   private disposed: Record<string, number> = {};
   private resources: Record<string, AnimResource> = {};
+  private vehicles = new Map<string, AnimVehicle>();
   private watch: Record<string, { t: number[]; v: number[] }> = {};
   private pictures = new Map<string, string>();
   private lastEvents: StepEvent[] = [];
 
   constructor(events: SimEvent[], opts: PlaybackOptions, endTime?: number) {
-    this.events = events;
     this.opts = opts;
     this.endTime = endTime ?? (events.length ? events[events.length - 1].time : 0);
-    this.nextTime = new Array(events.length).fill(Infinity);
-    const seen = new Map<string, number>();
-    for (let i = events.length - 1; i >= 0; i--) {
-      const id = events[i].entityId;
-      if (!id) continue;
-      if (seen.has(id)) this.nextTime[i] = seen.get(id)!;
-      seen.set(id, events[i].time);
-    }
     this.reset();
+    this.append(events);
+  }
+
+  /** Adds the next page of the event log (events after those already loaded). */
+  append(events: SimEvent[]): void {
+    if (this.index > 0 && events.length > 0) {
+      // forget the events already shown, so a long run does not fill the memory
+      const k = this.index;
+      this.events = this.events.slice(k);
+      this.nextTime = this.nextTime.slice(k);
+      for (const [id, j] of this.lastIndex) {
+        if (j < k) this.lastIndex.delete(id);
+        else this.lastIndex.set(id, j - k);
+      }
+      this.dropped += k;
+      this.index = 0;
+    }
+    for (const ev of events) {
+      const i = this.events.length;
+      this.events.push(ev);
+      this.nextTime.push(Infinity);
+      const id = ev.entityId;
+      if (!id) continue;
+      const j = this.lastIndex.get(id);
+      if (j !== undefined) this.nextTime[j] = ev.time;
+      this.lastIndex.set(id, i);
+      if (this.openTravel.delete(id)) {
+        const e = this.entities.get(id);
+        if (e?.travel) this.entities.set(id, { ...e, travel: { ...e.travel, end: ev.time } });
+      }
+    }
+  }
+
+  /** Number of loaded events not shown yet. */
+  get pending(): number {
+    return this.events.length - this.index;
+  }
+
+  /** Time of the last loaded event (the clock waits there while more pages are expected). */
+  get loadedUntil(): number {
+    return this.events.length ? this.events[this.events.length - 1].time : this.time;
+  }
+
+  /** The clock has reached the loaded events and waits for the next page. */
+  get waitingForEvents(): boolean {
+    return this.more && this.index >= this.events.length;
   }
 
   reset(): void {
@@ -104,8 +168,10 @@ export class Playback {
     this.created = {};
     this.disposed = {};
     this.resources = {};
+    this.vehicles.clear();
     this.watch = {};
     this.pictures.clear();
+    this.openTravel.clear();
     this.lastEvents = [];
     for (const [name, cap] of Object.entries(this.opts.resources)) {
       this.resources[name] = { busy: 0, capacity: cap, failed: false };
@@ -117,7 +183,7 @@ export class Playback {
   }
 
   get finished(): boolean {
-    return this.index >= this.events.length && this.time >= this.endTime;
+    return !this.more && this.index >= this.events.length && this.time >= this.endTime;
   }
 
   /** Time of the next event not yet shown, or null at the end. */
@@ -127,7 +193,11 @@ export class Playback {
 
   /** Applies all events up to and including time t (t only moves forward). */
   advanceTo(t: number): void {
-    if (t < this.time) this.reset();
+    if (t < this.time) {
+      if (this.dropped > 0) return;   // the start of a paged log is no longer kept
+      this.reset();
+    }
+    if (this.more) t = Math.min(t, this.loadedUntil);
     const applied: StepEvent[] = [];
     while (this.index < this.events.length && this.events[this.index].time <= t) {
       this.applyAndNote(applied);
@@ -210,6 +280,22 @@ export class Playback {
       series.v.push(Number(data.v));
       return;
     }
+    if (ev.action === 'vehicle') {
+      const station = (v: unknown) => this.opts.stationNodes[String(v ?? '').toLowerCase()];
+      const transporter = String(data.transporter ?? '');
+      const unit = Number(data.unit ?? 1);
+      const key = `${transporter}#${unit}`;
+      const to = station(data.to);
+      const from = station(data.frm) ?? to;
+      if (!to) { this.vehicles.delete(key); return; }   // no Station module to draw it at
+      const end = ev.time + Number(data.duration ?? 0);
+      this.vehicles.set(key, {
+        key, transporter, unit, at: to,
+        travel: from && end > ev.time ? { from, to, start: ev.time, end } : undefined,
+        loaded: typeof data.loaded === 'string' ? data.loaded : undefined,
+      });
+      return;
+    }
     if (!ev.entityId) {
       const name = String(data.resource ?? '');
       const r = (this.resources[name] ??= { busy: 0, capacity: 0, failed: false });
@@ -258,9 +344,16 @@ export class Playback {
     }
     if (TRAVEL_ACTIONS.has(ev.action)) {
       const to = this.opts.stationNodes[String(data.to ?? '').toLowerCase()];
-      const end = Number.isFinite(this.nextTime[i]) ? this.nextTime[i] : ev.time + Number(data.duration ?? 0);
+      const from = this.opts.stationNodes[String(data.frm ?? '').toLowerCase()] ?? ev.moduleId;
+      let end = Number.isFinite(this.nextTime[i]) ? this.nextTime[i]
+        : data.duration !== undefined ? ev.time + Number(data.duration) : ev.time;
+      if (!Number.isFinite(this.nextTime[i]) && data.duration === undefined && this.more) {
+        end = Infinity;   // a conveyor: it arrives in a page not loaded yet
+        this.openTravel.add(id);
+      }
       if (to && end > ev.time) {
-        this.place(id, type, ev.moduleId, 'travel', ev.time, { from: ev.moduleId, to, start: ev.time, end });
+        const conveyor = typeof data.conveyor === 'string' ? data.conveyor : undefined;
+        this.place(id, type, ev.moduleId, 'travel', ev.time, { from, to, start: ev.time, end, ...(conveyor ? { conveyor } : {}) });
         return;
       }
     }
@@ -277,6 +370,7 @@ export class Playback {
       created: { ...this.created },
       disposed: { ...this.disposed },
       resources: Object.fromEntries(Object.entries(this.resources).map(([k, v]) => [k, { ...v }])),
+      vehicles: [...this.vehicles.values()],
       // Series only grow, so sharing the arrays is safe; length is read at render time.
       watch: Object.fromEntries(Object.entries(this.watch).map(([k, s]) => [k, { t: s.t.slice(), v: s.v.slice() }])),
       lastEvents: [...this.lastEvents],
@@ -284,8 +378,8 @@ export class Playback {
   }
 }
 
-/** Interpolated progress (0..1) of a travelling entity at time t. */
-export function travelProgress(e: AnimEntity, t: number): number {
+/** Interpolated progress (0..1) of a travelling entity or vehicle at time t. */
+export function travelProgress(e: { travel?: { start: number; end: number } }, t: number): number {
   if (!e.travel) return 0;
   const { start, end } = e.travel;
   if (end <= start) return 1;

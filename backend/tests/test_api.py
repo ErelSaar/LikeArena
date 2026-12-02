@@ -97,3 +97,33 @@ def test_expression_check_on_a_malformed_model_checks_the_syntax():
                                              'expressions': ['1 +', 'ABS(-2)']})
     assert r.status_code == 200
     assert [x['error'] is None for x in r.json()['results']] == [False, True]
+
+
+def test_animation_pages_continue_the_simulate_log_exactly(monkeypatch):
+    import app.engine.engine as eng
+    from app.engine.replication import animation_page, run_replications
+    m = mm1(0.9, 1.0, length=3000, warmup=0)
+    monkeypatch.setattr(eng, 'MAX_EVENTS_LOGGED', 10**9)
+    whole = run_replications(m)['events']
+    monkeypatch.setattr(eng, 'MAX_EVENTS_LOGGED', 700)
+    first = run_replications(m)
+    assert first['eventsTruncated'] and first['events'] == whole[:700]
+    pages, start = [first['events']], 700
+    while start is not None:
+        page = animation_page(m, start=start)
+        pages.append(page['events'])
+        start = page['next']
+    assert len(pages) > 3
+    assert [e for p in pages for e in p] == whole
+
+
+def test_events_endpoint_pages_and_errors(monkeypatch):
+    import app.engine.engine as eng
+    monkeypatch.setattr(eng, 'MAX_EVENTS_LOGGED', 500)
+    m = mm1(0.9, 1.0, length=2000, warmup=0)
+    r1 = client.post('/api/events', json={'model': m, 'start': 500})
+    assert r1.status_code == 200 and len(r1.json()['events']) == 500 and r1.json()['next'] == 1000
+    last = client.post('/api/events', json={'model': m, 'start': 10**7}).json()
+    assert last == {'events': [], 'next': None}
+    bad = client.post('/api/events', json={'model': {'nodes': [], 'edges': []}})
+    assert bad.status_code == 422

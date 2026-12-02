@@ -5,17 +5,22 @@ import { useModelStore } from '../store/modelStore';
 import { useRunStore } from '../store/runStore';
 import { EntityPicture } from './pictures';
 import { nodeSize } from '../modules/exits';
+import { conveyorRoute, conveyorStations, pointAlong, stationNodeIds, transferPaths, type Point } from './paths';
 import type { ArenaNode, EntityData, ProcessResourceEntry } from '../modules/types';
 
 // Arena-style run animation drawn in canvas coordinates: queue lines above
 // modules, entities in service inside them, entities moving between stations,
 // Create / Dispose counters and resource states (idle / busy / failed / inactive).
 // While paused (Step), the module and entity of the last move are highlighted.
+// Conveyor segments and transporter distances are drawn between their Station
+// modules; transporter units (Truck pictures) park at stations and move along them.
 
 const PALETTE = ['#1f77b4', '#d62728', '#2ca02c', '#9467bd', '#ff7f0e', '#17becf', '#8c564b', '#e377c2'];
 const MAX_QUEUE = 10;
 const MAX_SERVICE = 5;
 const GAP = 15;
+/** Distance between transporter units parked at the same station. */
+const VEHICLE_GAP = 36;
 
 function resourceColor(r: { busy: number; capacity: number; failed: boolean } | undefined): { fill: string; label: string } {
   if (!r) return { fill: '#ffffff', label: 'idle' };
@@ -27,8 +32,9 @@ function resourceColor(r: { busy: number; capacity: number; failed: boolean } | 
 
 export default function AnimationLayer() {
   const snapshot = useAnimStore(s => s.snapshot);
-  const nodes = useModelStore(s => s.model.nodes);
-  const entityTypes = useModelStore(s => s.model.dataModules.entities);
+  const model = useModelStore(s => s.model);
+  const nodes = model.nodes;
+  const entityTypes = model.dataModules.entities;
   const paused = useRunStore(s => s.status === 'paused');
   if (!snapshot) return null;
   const stepEntities = new Set(paused ? snapshot.lastEvents.map(e => e.entityId) : []);
@@ -51,6 +57,29 @@ export default function AnimationLayer() {
     return { x: n.position.x + sz.width / 2, y: n.position.y + sz.height / 2 };
   };
 
+  const stations = stationNodeIds(model);
+  const stationPoint = (name: string): Point | null => {
+    const n = byId.get(stations[name.toLowerCase()]);
+    return n ? center(n) : null;
+  };
+  const paths = transferPaths(model);
+  /** Points an entity passes while travelling (along the conveyor's segments for Convey). */
+  const travelPoints = (t: NonNullable<AnimEntity['travel']>): Point[] => {
+    const a = byId.get(t.from), b = byId.get(t.to);
+    if (!a || !b) return [];
+    if (t.conveyor) {
+      const stationOf = (id: string) => Object.keys(stations).find(k => stations[k] === id) ?? '';
+      const route = conveyorRoute(conveyorStations(model, t.conveyor), stationOf(t.from), stationOf(t.to));
+      const pts = route.map(stationPoint);
+      if (pts.length >= 2 && pts.every(Boolean)) return pts as Point[];
+    }
+    return [center(a), center(b)];
+  };
+  const isMoving = (v: (typeof snapshot.vehicles)[number]) => !!v.travel && snapshot.time < v.travel.end;
+  const parkedCount = new Map<string, number>();
+  for (const v of snapshot.vehicles) if (!isMoving(v)) parkedCount.set(v.at, (parkedCount.get(v.at) ?? 0) + 1);
+  const parkedAt = new Map<string, number>();
+
   const glyph = (id: string, x: number, y: number) => {
     const e = entities.get(id);
     if (!e) return null;
@@ -61,6 +90,45 @@ export default function AnimationLayer() {
     <ViewportPortal>
       <svg data-testid="animation-layer" width={1} height={1}
         style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible', pointerEvents: 'none', zIndex: 5 }}>
+        {/* Conveyor segments (thick) and transporter distances (dashed) between Station modules. */}
+        {paths.map(p => {
+          const a = stationPoint(p.from), b = stationPoint(p.to);
+          if (!a || !b) return null;
+          return p.kind === 'conveyor' ? (
+            <g key={p.key} data-testid={`path-conveyor-${p.name}`}>
+              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#6d6d6d" strokeOpacity={0.35} strokeWidth={7} strokeLinecap="round" />
+              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#555" strokeWidth={0.8} strokeDasharray="2 3" />
+            </g>
+          ) : (
+            <line key={p.key} data-testid={`path-distance-${p.name}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+              stroke="#8a6d3b" strokeWidth={1.2} strokeDasharray="5 4" />
+          );
+        })}
+
+        {/* Transporter units: parked at a station (side by side) or moving between two. */}
+        {snapshot.vehicles.map(v => {
+          const at = byId.get(v.at);
+          if (!at) return null;
+          let pos: Point;
+          const moving = isMoving(v);
+          if (moving) {
+            const a = byId.get(v.travel!.from);
+            pos = a ? pointAlong([center(a), center(at)], travelProgress(v, snapshot.time)) : center(at);
+          } else {
+            const k = parkedAt.get(v.at) ?? 0;
+            parkedAt.set(v.at, k + 1);
+            const c = center(at);
+            pos = { x: c.x + (k - ((parkedCount.get(v.at) ?? 1) - 1) / 2) * VEHICLE_GAP, y: c.y };
+          }
+          const state = moving ? (v.loaded ? 'loaded' : 'moving') : 'parked';
+          return (
+            <g key={`v-${v.key}`} data-testid={`vehicle-${v.key}`} data-state={state}>
+              <EntityPicture x={pos.x} y={pos.y + 12} color="#5a5a5a" picture="Truck" />
+              <text x={pos.x} y={pos.y + 25} fontSize={6.5} textAnchor="middle" fill="#333">{v.transporter} {v.unit}</text>
+            </g>
+          );
+        })}
+
         {/* Step: the module of the last move. */}
         {[...stepModules].map(mid => {
           const n = byId.get(mid);
@@ -106,14 +174,12 @@ export default function AnimationLayer() {
 
         {/* Entities moving between stations (Route / Transport / Convey). */}
         {snapshot.entities.filter(e => e.phase === 'travel' && e.travel).map(e => {
-          const a = byId.get(e.travel!.from);
-          const b = byId.get(e.travel!.to);
-          if (!a || !b) return null;
-          const p = travelProgress(e, snapshot.time);
-          const ca = center(a), cb = center(b);
+          const pts = travelPoints(e.travel!);
+          if (pts.length < 2) return null;
+          const pos = pointAlong(pts, travelProgress(e, snapshot.time));
           return (
             <g key={`t-${e.id}`} data-testid="travelling-entity">
-              <EntityPicture x={ca.x + (cb.x - ca.x) * p} y={ca.y + (cb.y - ca.y) * p} color={colorOf(e.type)} picture={pictureOf(e)}
+              <EntityPicture x={pos.x} y={pos.y} color={colorOf(e.type)} picture={pictureOf(e)}
                 highlight={stepEntities.has(e.id)} />
             </g>
           );

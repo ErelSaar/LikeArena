@@ -67,7 +67,7 @@ interface RunState {
   reportOpen: boolean;
   /** Title of the model the results belong to. */
   modelTitle: string;
-  /** The server sent only the first part of the event log (animation stops earlier than the run). */
+  /** The event log of replication 1 is not complete yet: more pages are loaded while it animates (false once all are, or Fast-Forward). */
   eventsTruncated: boolean;
   /** Animation speed: simulated base time units per real second. */
   speed: number;

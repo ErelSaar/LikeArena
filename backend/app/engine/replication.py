@@ -70,6 +70,28 @@ def run_replications(model: dict[str, Any], base_seed: Optional[int] = None,
     }
 
 
+def animation_page(model: dict[str, Any], base_seed: Optional[int] = None, start: int = 0,
+                   time_limit_seconds: Optional[float] = None,
+                   max_steps: Optional[int] = None) -> dict[str, Any]:
+    """The animation events of replication 1 from event number ``start`` on (a page of at
+    most MAX_EVENTS_LOGGED). Replication 1 is re-run with the same random stream as
+    run_replications, so the pages continue the log of /api/simulate exactly; the run stops
+    as soon as the page is full. ``next`` is the number of the first event of the next
+    page, or None when the replication ended within this page."""
+    cm, errors, _warnings = compile_model(model)
+    if cm is None:
+        raise ModelError(errors)
+    seed = cm.run.seed if base_seed is None else int(base_seed)
+    stream = np.random.SeedSequence(seed).spawn(cm.run.replications)[0]
+    kwargs: dict[str, Any] = {'log_events': True, 'log_skip': max(0, int(start)), 'stop_when_log_full': True,
+                              'deadline': time.monotonic() + time_limit_seconds if time_limit_seconds else None}
+    if max_steps:
+        kwargs['max_steps'] = max_steps
+    rep = Replication(cm, np.random.default_rng(stream), 1, **kwargs)
+    rep.run()
+    return {'events': rep.events, 'next': start + len(rep.events) if rep.events_truncated else None}
+
+
 def aggregate_results(reps: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     """For every category / element / statistic: average, half width and
     min/max of the replication values (Arena Category Overview)."""

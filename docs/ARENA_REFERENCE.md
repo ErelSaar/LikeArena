@@ -237,9 +237,8 @@ in sections, OK/Cancel/Help buttons.
     "Fraction of Time Failed".
 39. Animation replays replication 1 after the server has computed the run (results do not depend on the animation
     or its frame rate). Go animates, Step (F10) shows the next entity move (see 48), Fast-Forward skips to the end, Pause (Esc),
-    End stops the run. The event log is limited to 20,000 events; longer runs animate their beginning only (the
-    run-complete message says so). Entities moving by Route / Transport / Convey travel on a straight line between
-    the two modules; queues are drawn above modules, entities in service inside, resource states as coloured
+    End stops the run. Long runs are animated to the end in pages (see 53). Entities moving by Route / Transport /
+    Convey travel from the Station they leave to the Station they go to (see 54); queues are drawn above modules, entities in service inside, resource states as coloured
     squares (busy / idle / failed / inactive) and Create / Dispose counters below. Entity pictures come from a fixed
     library of 20 pictures (Person, Man, Woman, balls, Box, Package, Report, pages, Envelope, Telephone, Truck,
     Airplane, Widget); Arena's picture editor (drawing your own pictures) is not supported.
@@ -251,7 +250,7 @@ in sections, OK/Cancel/Help buttons.
 43. Animate objects: Clock (start time, 24 h / 12 h), Date, Variable, Level, Plot (step lines over simulated time,
     whole run unless a time range is set), Histogram (share of time in each cell), Queue and Resource pictures.
     Expressions of Variable / Level / Plot / Histogram are evaluated by the server after every event of
-    replication 1 and recorded when they change (max 20,000 values); they may use variables, NQ / NR / MR / NC,
+    replication 1 and recorded when they change; they may use variables, NQ / NR / MR / NC,
     TNOW and constants, not entity attributes.
 44. Draw objects: Line (horizontal / vertical / diagonal in its frame), Box, Ellipse, Text, with line, fill and text
     colours and resizing. Drawings are kept behind the modules unless brought to front.
@@ -296,4 +295,21 @@ in sections, OK/Cancel/Help buttons.
 52. Help (F1) is LikeArena's own short help: one topic per module (from the open dialog or the selected module),
     plus Getting Started, Expressions and Running and Reports. Arena's full help and its SMARTs example library are
     not included; File > Examples offers models of the Shenkar course booklet exercises instead.
+53. Long runs: the run is computed on the server first (Arena animates while it simulates). /api/simulate returns
+    the first 20,000 animation events of replication 1; while the animation plays, the next pages come from
+    POST /api/events, which re-runs replication 1 with the same random numbers and stops as soon as the page is
+    full, so the pages continue the log exactly. The next page is fetched before the loaded events run out; if it
+    is late, the clock waits at the last loaded event ("Loading the animation…"). Events already shown are dropped
+    from memory. Each page request has the server's 45 s limit, so a page more than about 10 million events into
+    the run may fail; the animation then stops there (the results are complete). Fast-Forward with pages still to
+    load ends the animation without fetching them, so the canvas shows the model without the final entities.
+54. Movement paths: Arena's paths (Animate Transfer: Route, Segment, Distance) are drawn by the modeller with
+    intermediate points. LikeArena draws them from the model data, as straight lines between Station modules
+    (the first Station module of each station name): every Segment of a conveyor's segment set as a thick line,
+    every pair of a transporter's Distance set as a dashed line. Route paths are not drawn. Conveyed entities follow
+    the segments they pass (around a loop conveyor too); routed and transported entities move straight between the
+    two Stations. Transporter units are shown as Truck pictures labelled with the transporter name and unit
+    number: parked side by side at their station, moving empty to the requesting entity and moving loaded with it.
+    A transporter whose stations have no Station module is not drawn. Conveyor cells and accumulation are not
+    drawn; entities on a conveyor move at their own pace between the stations.
 

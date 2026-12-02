@@ -3,8 +3,8 @@
 ## CURRENT CHECKPOINT
 Upgrade plan in docs/UPGRADE_SPEC.md: ALL phases (A-G) COMPLETE (2026-12-02).
 Course booklet coverage: docs/BOOKLET_COVERAGE.md — every exercise supported, incl. animation.
-Arena comparison: docs/ARENA_COMPARISON.md. Items 1, 2, 3, 5, 7, 8, 9, 11 DONE (2026-12-02).
-NEXT: items 4 + 6 (long-run animation, drawn movement paths).
+Arena comparison: docs/ARENA_COMPARISON.md. Items 1-9 and 11 DONE (2026-12-02).
+NEXT: remaining comparison items 10 (resource StateSets) and 12 (Submodels), when the user chooses.
 
 Both servers running:
 - Frontend: http://localhost:5173
@@ -76,6 +76,14 @@ Both servers running:
 - [x] /api/simulate logEvents=false for scenario runs; sequential runs with Stop; stale results detection
 - [x] Responses from report statistics, average ± half width, best / not-different marking, paired-t / Welch comparison, CI chart
 - [x] Scenarios saved in the model file; tests: 174 pytest, 84 Vitest, 48 Playwright
+
+## Arena comparison items 4 + 6 — long-run animation and movement paths (COMPLETE)
+- [x] Engine: animation events numbered; Replication(log_skip, stop_when_log_full); one cap for all events (watch too)
+- [x] POST /api/events {model, seed?, start} -> {events, next}: re-runs replication 1 with the same stream
+- [x] Playback.append / more / waitingForEvents; shown events dropped; controller prefetches 8,000 events ahead
+- [x] Engine logs frm on route / transport / convey (+ conveyor) and 'vehicle' events (park, empty, loaded moves)
+- [x] AnimationLayer: Segment (thick) and Distance (dashed) lines, conveyed entities follow segments, Truck units
+- [x] Tests: 194 pytest, 111 Vitest, 57 Playwright
 
 ## Arena comparison item 11 — help and booklet examples (COMPLETE)
 - [x] 6 examples in frontend/public/examples (index: frontend/src/help/examples.json) with the booklet's data:

@@ -43,6 +43,8 @@ Legend: [ ] Not started | [~] In progress | [x] Complete | [!] Known deviation
 | Category by Replication report + CSV of every replication | [x] | - | [x] | [x] | 2026-12-02 |
 | Help (F1, module topics) + booklet example models (File > Examples) | [x] | [x] | [x] | [x] | 2026-12-02 |
 | Step: one entity move, highlighted module / entity, status text | [x] | - | [x] | [x] | 2026-12-02 |
+| Long runs animated to the end (event log in pages, POST /api/events) | [x] | [x] | [x] | [x] | 2026-12-02 |
+| Movement paths (Segment / Distance lines), conveyor travel along segments, transporter vehicles | [x] | [x] | [x] | [x] | 2026-12-02 |
 | Costing (entity holding, resource busy/idle/per use, VA/NVA/Wait/Transfer/Other cost) | [x] | [x] | [x] | [x] | 2026-12-02 |
 
 ## Phase 4: Basic Process Modules

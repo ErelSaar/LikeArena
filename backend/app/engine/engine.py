@@ -32,9 +32,8 @@ from .model import (
 )
 from .statistics import Counter, Tally, TimePersistent
 
-MAX_EVENTS_LOGGED = 20_000
+MAX_EVENTS_LOGGED = 20_000   # events per page of the animation log
 MAX_TALLY_OBSERVATIONS = 100_000
-MAX_WATCH_EVENTS = 20_000
 DEFAULT_MAX_STEPS = 20_000_000
 
 
@@ -302,7 +301,7 @@ class Replication:
 
     def __init__(self, cm: CompiledModel, rng: np.random.Generator, index: int,
                  log_events: bool = False, deadline: Optional[float] = None,
-                 max_steps: int = DEFAULT_MAX_STEPS):
+                 max_steps: int = DEFAULT_MAX_STEPS, log_skip: int = 0, stop_when_log_full: bool = False):
         self.cm = cm
         self.rng = rng
         self.index = index
@@ -312,6 +311,12 @@ class Replication:
         self.log_events = log_events
         self.events: list[dict[str, Any]] = []
         self.events_truncated = False
+        # Animation log in pages: events are numbered in the order they happen; this
+        # replication keeps those from log_skip on, at most MAX_EVENTS_LOGGED. The run is
+        # deterministic, so re-running it gives the same numbering (POST /api/events).
+        self.log_skip = log_skip
+        self.log_seen = 0
+        self.stop_when_log_full = stop_when_log_full
         self.logged_pictures: dict[int, str] = {}
         self.warnings: set[str] = set()
         self.serial = 0
@@ -430,11 +435,18 @@ class Replication:
             self.entity_stats[key] = EntityTypeStats(self.env.now)
         return self.entity_stats[key]
 
-    def _log(self, entity: Entity, action: str, module_id: str, **data: Any) -> None:
-        if not self.log_events:
+    def _emit(self, ev: dict[str, Any]) -> None:
+        n = self.log_seen
+        self.log_seen += 1
+        if n < self.log_skip:
             return
         if len(self.events) >= MAX_EVENTS_LOGGED:
             self.events_truncated = True
+            return
+        self.events.append(ev)
+
+    def _log(self, entity: Entity, action: str, module_id: str, **data: Any) -> None:
+        if not self.log_events:
             return
         ev = {'time': round(self.env.now, 9), 'entityId': f'e{entity.serial}', 'action': action, 'moduleId': module_id}
         # The animation learns an entity's picture from its first event and whenever it changes (Assign Picture).
@@ -445,16 +457,16 @@ class Replication:
             self.logged_pictures.pop(entity.serial, None)
         if data:
             ev['data'] = data
-        self.events.append(ev)
+        self._emit(ev)
 
     def _log_system(self, action: str, **data: Any) -> None:
-        """Event without an entity (resource capacity, failures) for the animation."""
+        """Event without an entity (resource capacity, failures, transporter moves) for the animation."""
         if not self.log_events:
             return
-        if len(self.events) >= MAX_EVENTS_LOGGED:
-            self.events_truncated = True
-            return
-        self.events.append({'time': round(self.env.now, 9), 'entityId': '', 'action': action, 'moduleId': '', 'data': data})
+        self._emit({'time': round(self.env.now, 9), 'entityId': '', 'action': action, 'moduleId': '', 'data': data})
+
+    def _station_label(self, key: Optional[str]) -> str:
+        return self.cm.station_names.get(key, key) if key else ''
 
     def _eval(self, expr: CompiledExpression, entity: Optional[Entity], node: Optional[NodeSpec], what: str) -> float:
         try:
@@ -1158,7 +1170,7 @@ class Replication:
     def _route(self, e: Entity, node: NodeSpec) -> Generator:
         dest = self._destination(e, node)
         t = self._eval_dist(node.c['time'], e, node, 'Route Time') * node.c['time_factor']
-        self._log(e, 'route', node.id, to=self.cm.station_names.get(dest, dest), duration=t)
+        self._log(e, 'route', node.id, frm=self._station_label(e.station), to=self.cm.station_names.get(dest, dest), duration=t)
         if t > 0:
             yield self.env.timeout(t)
         self._accrue(e, 'Transfer', t)
@@ -1229,6 +1241,9 @@ class Replication:
     def _move_empty(self, ts: TransporterState, unit: TransporterUnit, w: Waiter, node: NodeSpec) -> Generator:
         e = w.entity
         t = self._distance(ts, unit.location, e.station, node) / ts.spec.velocity
+        if unit.location != e.station:
+            self._log_system('vehicle', transporter=ts.spec.name, unit=unit.index + 1,
+                             frm=self._station_label(unit.location), to=self._station_label(e.station), duration=t)
         if t > 0:
             yield self.env.timeout(t)
         self._accrue(e, 'Wait', t)
@@ -1245,7 +1260,9 @@ class Replication:
         start = self._need_station(e, node)
         dest = self._destination(e, node)
         t = self._distance(ts, start, dest, node) / ts.spec.velocity
-        self._log(e, 'transport', node.id, to=self.cm.station_names.get(dest, dest), duration=t)
+        self._log(e, 'transport', node.id, frm=self._station_label(start), to=self.cm.station_names.get(dest, dest), duration=t)
+        self._log_system('vehicle', transporter=ts.spec.name, unit=unit.index + 1, frm=self._station_label(start),
+                         to=self._station_label(dest), duration=t, loaded=f'e{e.serial}')
         if t > 0:
             yield self.env.timeout(t)
         self._accrue(e, 'Transfer', t)
@@ -1325,7 +1342,8 @@ class Replication:
         if not cs.spec.loop and target < slot.front:
             raise SimulationError(f"'{node.name}': conveyor '{cs.spec.name}' cannot move backwards to "
                                   f"'{self.cm.station_names.get(dest, dest)}'.", node.id)
-        self._log(e, 'convey', node.id, to=self.cm.station_names.get(dest, dest))
+        self._log(e, 'convey', node.id, frm=self._station_label(e.station), conveyor=cs.spec.name,
+                  to=self.cm.station_names.get(dest, dest))
         start = self.env.now
         if slot.front != target:
             slot.moving, slot.dest, slot.event = True, dest, self.env.event()
@@ -1465,13 +1483,9 @@ class Replication:
         steps = 0
         watch = self.log_events and bool(cm.watchers)
         watch_last: dict[str, float] = {}
-        watch_count = 0
 
         def record_watch() -> None:
-            nonlocal watch_count
             for key, nid, name, expr in cm.watchers:
-                if watch_count >= MAX_WATCH_EVENTS:
-                    return
                 try:
                     v = expr(self, None)
                 except ExpressionError as e:
@@ -1480,15 +1494,21 @@ class Replication:
                 if math.isnan(v) or watch_last.get(key) == v:
                     continue
                 watch_last[key] = v
-                watch_count += 1
-                self.events.append({'time': round(env.now, 9), 'entityId': '', 'action': 'watch',
-                                    'moduleId': nid, 'data': {'key': key, 'v': v}})
+                self._emit({'time': round(env.now, 9), 'entityId': '', 'action': 'watch',
+                            'moduleId': nid, 'data': {'key': key, 'v': v}})
 
+        if self.log_events:
+            for ts in self.transporters.values():   # where each transporter unit starts
+                for u in ts.units:
+                    self._log_system('vehicle', transporter=ts.spec.name, unit=u.index + 1,
+                                     frm=self._station_label(u.location), to=self._station_label(u.location), duration=0)
         if watch:
             record_watch()
         while True:
             if self.stop_time is not None:
                 break
+            if self.stop_when_log_full and self.events_truncated:
+                break   # a page of the animation log is complete (the results are not used)
             nxt = env.peek()
             if nxt == math.inf or nxt > end:
                 break

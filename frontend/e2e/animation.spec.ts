@@ -118,6 +118,74 @@ test('Fast-Forward finishes the run and offers the report', async ({ page }) => 
   expect(await clock(page)).toBe(100);
 });
 
+test('a long run is animated page by page: the next part of the event log is loaded while it plays', async ({ page }) => {
+  const { c, p, d } = await setup(page);
+  // The server sends the first 6 events; the rest comes from /api/events.
+  const all = [
+    ev(0, 'e1', 'create', c, { type: 'Entity 1' }), ev(0, 'e1', 'queue', p), ev(0, 'e1', 'seize', p, { resources: [['Resource 1', 1]] }),
+    ev(0, 'e1', 'delay', p, { duration: 30 }), ev(1, 'e2', 'create', c, { type: 'Entity 1' }), ev(1, 'e2', 'queue', p),
+    ev(30, 'e1', 'release', p, { resources: [['Resource 1', 1]] }), ev(30, 'e1', 'dispose', d),
+    ev(30, 'e2', 'seize', p, { resources: [['Resource 1', 1]] }), ev(30, 'e2', 'delay', p, { duration: 30 }),
+    ev(60, 'e2', 'release', p, { resources: [['Resource 1', 1]] }), ev(60, 'e2', 'dispose', d),
+  ];
+  const stat = (v: number) => ({ average: v, halfWidth: null, minimum: v, maximum: v });
+  await page.route('**/api/simulate', route => route.fulfill({ json: {
+    status: 'complete', events: all.slice(0, 6), eventsTruncated: true, warnings: [],
+    results: { replications: 1, baseTimeUnit: 'Minutes', replicationLength: 100, warmup: 0, seed: 1, endTimes: [100],
+      summary: { system: [{ name: 'System', stats: { NumberOut: stat(2) } }] }, histograms: { tallies: {}, variables: {} }, perReplication: [] },
+  } }));
+  const asked: number[] = [];
+  await page.route('**/api/events', route => {
+    const body = route.request().postDataJSON() as { start: number; model: { nodes: unknown[] } };
+    asked.push(body.start);
+    return route.fulfill({ json: { events: all.slice(body.start), next: null } });
+  });
+  await page.keyboard.press('F5');
+  await expect.poll(() => clock(page)).toBeGreaterThan(0);
+  await page.getByTitle('Animation speed').fill('1.5');     // about 30 time units per second
+  const box = page.getByRole('alertdialog');
+  await expect(box).toContainText('The simulation has run to completion.', { timeout: 15_000 });
+  await expect(box).not.toContainText('only the first part');
+  expect(asked).toEqual([6]);
+  await expect(page.getByTestId(`counter-${d}`)).toHaveText('2');   // the events of the second page were shown
+});
+
+test('transporters are drawn at their stations and move along the distance path', async ({ page }) => {
+  await page.getByText('Advanced Transfer').click();
+  await dropModule(page, 'Station', 100, 300);
+  await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } });
+  await dropModule(page, 'Station', 450, 300);
+  await page.getByRole('button', { name: 'Distance', exact: true }).click();
+  await page.getByRole('button', { name: '+ Add Row' }).click();
+  await page.getByRole('button', { name: '0 rows…' }).click();
+  await page.locator('.dialog').getByRole('button', { name: '+ Add Row' }).click();
+  await page.getByLabel('Beginning Station 1').fill('Station 1');
+  await page.getByLabel('Ending Station 1').fill('Station 2');
+  await page.locator('.dialog').getByLabel('Distance 1', { exact: true }).fill('100');
+  await page.getByRole('button', { name: 'OK' }).click();
+  await page.getByRole('tab', { name: 'Transporter' }).click();
+  await page.getByRole('button', { name: '+ Add Row' }).click();
+  await page.getByLabel('Distance Set 1').selectOption('Distance 1');
+
+  const vehicle = (data: Record<string, unknown>, t: number) => ev(t, '', 'vehicle', '', { transporter: 'Transporter 1', unit: 1, ...data });
+  await page.route('**/api/simulate', route => route.fulfill({ json: {
+    status: 'complete', warnings: [], eventsTruncated: false,
+    events: [vehicle({ frm: 'Station 1', to: 'Station 1', duration: 0 }, 0), vehicle({ frm: 'Station 1', to: 'Station 2', duration: 10 }, 5)],
+    results: { replications: 1, baseTimeUnit: 'Minutes', replicationLength: 20, warmup: 0, seed: 1, endTimes: [20],
+      summary: {}, histograms: { tallies: {}, variables: {} }, perReplication: [] },
+  } }));
+  await page.keyboard.press('F10');
+  await expect(page.getByTestId('path-distance-Distance 1')).toHaveCount(1);
+  const unit = page.getByTestId('vehicle-Transporter 1#1');
+  await expect(unit).toHaveAttribute('data-state', 'parked');
+  await expect(unit.locator('[data-picture]')).toHaveAttribute('data-picture', 'Truck');
+  await page.keyboard.press('F10');
+  await expect(unit).toHaveAttribute('data-state', 'moving');
+  await page.getByTitle('Fast-Forward').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'No' }).click();
+  await expect(unit).toHaveAttribute('data-state', 'parked');
+});
+
 test('Named views: a hot key brings back a saved view', async ({ page }) => {
   await dropModule(page, 'Process', 200, 150);
   const viewport = page.locator('.react-flow__viewport');

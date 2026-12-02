@@ -240,3 +240,25 @@ def test_validation_of_transfer_modules():
     assert "conveyor 'Belt' does not exist" in text
     assert "file 'Missing' does not exist" in text
     assert not any("'Go'" in i.message and 'exit' in i.message for i in e.value.issues)   # Route has no exit point
+
+
+# --- Animation log: travel origin and transporter vehicles ----------------------------
+
+def test_animation_logs_where_moves_start_and_the_transporter_vehicles():
+    from app.engine.replication import run_replications as runr
+    ev = runr(forklift_model(arrivals=2))['events']
+    vehicles = [e['data'] for e in ev if e['action'] == 'vehicle']
+    # parked at A at time 0, then: loaded A->B, empty B->A, loaded A->B (2 min each)
+    assert vehicles[0] == {'transporter': 'Forklift', 'unit': 1, 'frm': 'A', 'to': 'A', 'duration': 0}
+    moves = [(v['frm'], v['to'], v['duration'], 'loaded' in v) for v in vehicles[1:]]
+    assert moves == [('A', 'B', 2, True), ('B', 'A', 2, False), ('A', 'B', 2, True)]
+    transport = next(e for e in ev if e['action'] == 'transport')
+    assert transport['data']['frm'] == 'A' and transport['data']['to'] == 'B'
+    loaded = next(v for v in vehicles if 'loaded' in v)
+    assert loaded['loaded'] == transport['entityId']
+
+
+def test_route_and_convey_log_their_origin_station():
+    ev = run(conveyor_model('Non-Accumulating'))['events']
+    convey = [e['data'] for e in ev if e['action'] == 'convey']
+    assert convey and all(d['frm'] == 'A' and d['conveyor'] == 'Belt' for d in convey)

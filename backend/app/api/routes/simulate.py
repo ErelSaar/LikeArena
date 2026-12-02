@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from ...engine.engine import SimulationError, SimulationLimitError
 from ...engine.model import ModelError
-from ...engine.replication import run_replications
+from ...engine.replication import animation_page, run_replications
 
 router = APIRouter()
 
@@ -57,3 +57,31 @@ def simulate(request: SimulateRequest):
         raise _fail('The simulation stopped because of an error in the model.',
                     [{'message': str(e), 'moduleId': e.module_id, 'severity': 'error'}])
     return SimulateResponse(status='complete', **result)
+
+
+class EventsRequest(BaseModel):
+    model: dict[str, Any]
+    seed: Optional[int] = None
+    start: int = 0               # number of the first event wanted (the `next` of the previous page)
+
+
+class EventsResponse(BaseModel):
+    events: list[dict[str, Any]]
+    next: Optional[int] = None   # None: the replication ended within this page
+
+
+@router.post('/events', response_model=EventsResponse)
+def events(request: EventsRequest):
+    """The next page of the animation log of replication 1 (long runs are animated page by
+    page while they play, beyond the first page returned by /api/simulate)."""
+    try:
+        page = animation_page(request.model, base_seed=request.seed, start=request.start,
+                              time_limit_seconds=TIME_LIMIT_SECONDS)
+    except ModelError as e:
+        raise _fail('The model has errors.', [i.to_dict() for i in e.issues])
+    except SimulationLimitError as e:
+        raise _fail(str(e), [{'message': str(e), 'moduleId': None, 'severity': 'error'}])
+    except SimulationError as e:
+        raise _fail('The simulation stopped because of an error in the model.',
+                    [{'message': str(e), 'moduleId': e.module_id, 'severity': 'error'}])
+    return EventsResponse(**page)
