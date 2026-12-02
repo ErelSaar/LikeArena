@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ArenaModel, ArenaNode, ArenaEdge, ModuleConfig, ModuleType, DataModules } from '../modules/types';
+import type { ArenaModel, ArenaNode, ArenaEdge, ModuleConfig, ModuleType, DataModules, ScenarioSet } from '../modules/types';
 import { defaultModel, defaultRunSetup, defaultMetadata, defaultConfigFor } from '../modules/defaults';
 
 // ---------------------------------------------------------------------------
@@ -63,6 +63,15 @@ const modelSchema = z.object({
   runSetup: z.looseObject({}).optional(),
   nodes: z.array(nodeSchema),
   edges: z.array(edgeSchema),
+  scenarios: z.object({
+    controls: z.array(z.object({ kind: z.enum(['resource', 'variable']), name: z.string() })),
+    responses: z.array(z.object({ category: z.string(), name: z.string(), stat: z.string(), goal: z.enum(['min', 'max']).optional() })),
+    scenarios: z.array(z.object({
+      id: z.string(), name: z.string(), include: z.boolean(), program: z.string(),
+      values: z.record(z.string(), z.string()), replications: z.number().int().positive(),
+    })),
+    programs: z.array(z.object({ id: z.string(), name: z.string(), model: z.looseObject({ nodes: z.array(z.unknown()), edges: z.array(z.unknown()) }) })),
+  }).optional(),
   views: z.array(z.object({
     name: z.string(), key: z.string().length(1), x: z.number(), y: z.number(), zoom: z.number().positive(),
   })).optional(),
@@ -220,6 +229,7 @@ export function parseModelFile(text: string): ParsedModelFile {
     edges,
     dataModules,
     ...(m.views?.length ? { views: m.views } : {}),
+    ...(m.scenarios ? { scenarios: m.scenarios as unknown as ScenarioSet } : {}),
   };
   return { model, warnings };
 }

@@ -23,9 +23,10 @@ MAX_DISTINCT_VALUES = 40
 
 def run_replications(model: dict[str, Any], base_seed: Optional[int] = None,
                      time_limit_seconds: Optional[float] = None,
-                     max_steps: Optional[int] = None) -> dict[str, Any]:
+                     max_steps: Optional[int] = None, log_events: bool = True) -> dict[str, Any]:
     """Compiles and runs all replications. Raises ModelError for model errors
-    and SimulationError for errors found while running."""
+    and SimulationError for errors found while running. ``log_events=False``
+    skips the animation event log of replication 1 (scenario runs)."""
     cm, errors, warnings = compile_model(model)
     if cm is None:
         raise ModelError(errors)
@@ -40,7 +41,7 @@ def run_replications(model: dict[str, Any], base_seed: Optional[int] = None,
     truncated = False
     run_warnings: set[str] = set()
     for i, ss in enumerate(streams):
-        kwargs: dict[str, Any] = {'log_events': i == 0, 'deadline': deadline}
+        kwargs: dict[str, Any] = {'log_events': log_events and i == 0, 'deadline': deadline}
         if max_steps:
             kwargs['max_steps'] = max_steps
         rep = Replication(cm, np.random.default_rng(ss), i + 1, **kwargs)

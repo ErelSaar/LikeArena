@@ -267,4 +267,12 @@ in sections, OK/Cancel/Help buttons.
     DISC expressions. Lower-bounded distributions also try an offset at or just below the data minimum. Parameters
     are maximum likelihood estimates (Arena uses its own estimators, so the numbers can differ slightly); default
     number of intervals is about the square root of the number of values. Data are pasted or read from a text file.
+47. Process Analyzer (Tools menu) runs inside LikeArena instead of a separate program, and its scenarios are saved in
+    the model file (Arena: a .pan file). Controls are Fixed Capacity resource capacities, variable initial values and
+    the number of replications; a scenario's program is this model or another model file attached to the scenario
+    set (stored in it). Responses are any statistic of the Category Overview report, chosen after a first run.
+    Scenarios run one after another (each within the server's 45 s limit) with the Run Setup seed, so they share
+    random numbers. Cells show the average ± 95% half width; a goal (min / max) marks the best scenario and those
+    whose paired-t interval of the difference from it contains 0. Two scenarios are compared with a paired-t
+    interval (Welch's interval when their numbers of replications differ). Results are not saved.
 

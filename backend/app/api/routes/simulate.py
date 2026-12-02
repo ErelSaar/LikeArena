@@ -25,6 +25,7 @@ TIME_LIMIT_SECONDS = float(os.environ.get('LIKEARENA_TIME_LIMIT', '45'))
 class SimulateRequest(BaseModel):
     model: dict[str, Any]
     seed: Optional[int] = None   # overrides Run Setup seed when given
+    logEvents: bool = True       # False: no animation event log (Process Analyzer scenario runs)
 
 
 class SimulateResponse(BaseModel):
@@ -44,7 +45,8 @@ def simulate(request: SimulateRequest):
     # Plain `def`: FastAPI runs it in a worker thread, so a long run does not
     # block the event loop.
     try:
-        result = run_replications(request.model, base_seed=request.seed, time_limit_seconds=TIME_LIMIT_SECONDS)
+        result = run_replications(request.model, base_seed=request.seed, time_limit_seconds=TIME_LIMIT_SECONDS,
+                                  log_events=request.logEvents)
     except ModelError as e:
         n = len(e.issues)
         raise _fail(f'The model has {n} error{"s" if n != 1 else ""}. Fix {"them" if n != 1 else "it"} and run again.',

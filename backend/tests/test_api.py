@@ -20,6 +20,16 @@ def test_simulate_success_shape():
     assert body['events'] and body['events'][0]['action'] == 'create'
 
 
+def test_simulate_without_event_log_gives_same_results():
+    """Process Analyzer scenario runs skip the animation log; the statistics are identical."""
+    m = mm1(0.5, 1.0, length=2000, reps=3, warmup=100)
+    full = client.post('/api/simulate', json={'model': m}).json()
+    lean = client.post('/api/simulate', json={'model': m, 'logEvents': False}).json()
+    assert lean['events'] == []
+    assert lean['results']['summary'] == full['results']['summary']
+    assert len(lean['results']['perReplication']) == 3
+
+
 def test_simulate_model_errors_are_422_with_module_ids():
     m = model([create('c', 'C', const(1)), process('p', 'P', const(1), [('Nope', 1)]), dispose('d', 'D')],
               chain('c', 'p', 'd'))

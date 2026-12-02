@@ -117,7 +117,7 @@ Legend: [ ] Not started | [~] In progress | [x] Complete | [!] Known deviation
 |---|---|
 | Input Analyzer (distribution fitting) | [x] Tools > Input Analyzer, /api/fit |
 | Output Analyzer (output statistics) | [ ] |
-| Experiment comparison | [ ] |
+| Experiment comparison (Process Analyzer: scenarios, CIs, paired-t, best) | [x] Tools > Process Analyzer |
 
 ## Validation Test Models
 

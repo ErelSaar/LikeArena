@@ -459,4 +459,47 @@ export interface ArenaModel {
   edges: ArenaEdge[];
   dataModules: DataModules;
   views?: NamedView[];
+  /** Process Analyzer scenarios (Tools > Process Analyzer). */
+  scenarios?: ScenarioSet;
+}
+
+// ---- Process Analyzer ----
+
+/** A control changed between scenarios: a Fixed Capacity resource's capacity or a variable's initial value. */
+export interface ScenarioControl {
+  kind: 'resource' | 'variable';
+  name: string;
+}
+
+/** A response compared between scenarios: one statistic of the Category Overview report. */
+export interface ScenarioResponse {
+  category: string;          // ReportCategory, e.g. 'queues'
+  name: string;              // element, e.g. 'Process 1.Queue'
+  stat: string;              // statistic key, e.g. 'WaitingTime'
+  goal?: 'min' | 'max';      // used to identify the best scenarios
+}
+
+export interface Scenario {
+  id: string;
+  name: string;
+  include: boolean;
+  /** '' = this model; otherwise the id of an attached program (another model). */
+  program: string;
+  /** Control key ('resource:Clerk') -> value; empty or missing = the model's own value. */
+  values: Record<string, string>;
+  replications: number;
+}
+
+/** Another model used by scenarios (Arena: each scenario names a program file). */
+export interface ScenarioProgram {
+  id: string;
+  name: string;
+  model: ArenaModel;
+}
+
+export interface ScenarioSet {
+  controls: ScenarioControl[];
+  responses: ScenarioResponse[];
+  scenarios: Scenario[];
+  programs: ScenarioProgram[];
 }

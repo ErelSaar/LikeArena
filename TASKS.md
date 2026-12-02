@@ -3,8 +3,8 @@
 ## CURRENT CHECKPOINT
 Upgrade plan in docs/UPGRADE_SPEC.md: ALL phases (A-G) COMPLETE (2026-12-02).
 Course booklet coverage: docs/BOOKLET_COVERAGE.md — every exercise supported, incl. animation.
-Arena comparison: docs/ARENA_COMPARISON.md. Items 1 (Costing) and 2 (Input Analyzer) DONE (2026-12-02).
-NEXT: item 3 (Process Analyzer / scenario comparison), then items 5 + 8, 7 + 9, 11, 4 + 6 (see its order).
+Arena comparison: docs/ARENA_COMPARISON.md. Items 1 (Costing), 2 (Input Analyzer), 3 (Process Analyzer) DONE (2026-12-02).
+NEXT: items 5 + 8 (entity pictures / Assign Picture, Step highlight), then 7 + 9, 11, 4 + 6 (see its order).
 
 Both servers running:
 - Frontend: http://localhost:5173
@@ -70,6 +70,12 @@ Both servers running:
 - [x] Costing: entity Holding Cost / Hour, resource Busy / Idle / Per Use; entity, resource and system cost statistics
 - [x] Input Analyzer: /api/fit (10 distributions, square error, chi-square, K-S, empirical) + Tools > Input Analyzer
 - [x] Tests: 173 pytest, 73 Vitest, 45 Playwright (incl. inputAnalyzer.spec.ts)
+
+## Arena comparison item 3 — Process Analyzer (COMPLETE)
+- [x] Scenarios (controls: resource capacity, variable initial value, replications; program = this model or attached model)
+- [x] /api/simulate logEvents=false for scenario runs; sequential runs with Stop; stale results detection
+- [x] Responses from report statistics, average ± half width, best / not-different marking, paired-t / Welch comparison, CI chart
+- [x] Scenarios saved in the model file; tests: 174 pytest, 84 Vitest, 48 Playwright
 
 ## Upgrade Phase D — Run controls & animation (COMPLETE)
 - [x] Events carry entity type, seized/released resources, capacity changes, failures/repairs

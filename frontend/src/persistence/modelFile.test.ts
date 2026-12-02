@@ -32,6 +32,26 @@ describe('model file', () => {
     expect(model).toEqual(m);
   });
 
+  it('keeps Process Analyzer scenarios and attached programs', () => {
+    const m = defaultModel();
+    const program = defaultModel();
+    program.metadata.title = 'Two queues';
+    const set: NonNullable<ArenaModel['scenarios']> = {
+      controls: [{ kind: 'resource', name: 'Resource 1' }],
+      responses: [{ category: 'queues', name: 'Process 1.Queue', stat: 'WaitingTime', goal: 'min' }],
+      scenarios: [
+        { id: 'a', name: 'Base', include: true, program: '', values: {}, replications: 10 },
+        { id: 'b', name: 'Two clerks', include: true, program: 'p', values: { 'resource:Resource 1': '2' }, replications: 10 },
+      ],
+      programs: [{ id: 'p', name: 'Two queues', model: program }],
+    };
+    m.scenarios = set;
+    const { model } = parseModelFile(serializeModel(m));
+    expect(model.scenarios).toEqual(m.scenarios);
+    expect(() => parseModelFile(serializeModel({ ...m, scenarios: { ...set, scenarios: [{ ...set.scenarios[0], replications: 0 }] } })))
+      .toThrow(ModelFileError);
+  });
+
   it('opens format-1 files (bare model JSON from older versions)', () => {
     const m = sampleModel();
     const { model } = parseModelFile(JSON.stringify(m));
