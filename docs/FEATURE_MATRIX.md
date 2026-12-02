@@ -69,11 +69,11 @@ Legend: [ ] Not started | [~] In progress | [x] Complete | [!] Known deviation
 
 | Feature | UI | Engine | Tests | Status |
 |---|---|---|---|---|
-| Run controls (Run/Pause/Stop/Reset/Step) | [ ] | [ ] | [ ] | [ ] |
-| Entity animation on canvas | [ ] | [ ] | [ ] | [ ] |
-| Live resource status | [ ] | [ ] | [ ] | [ ] |
-| Queue length animation | [ ] | [ ] | [ ] | [ ] |
-| Sim time display | [ ] | [ ] | [ ] | [ ] |
+| Run controls (Go/Step/Fast-Forward/Pause/End) | [x] | [x] | [x] | [x] |
+| Entity animation on canvas (queues, service, travel) | [x] | [x] | [x] | [x] |
+| Live resource status (idle/busy/failed/inactive) | [x] | [x] | [x] | [x] |
+| Queue length animation | [x] | [x] | [x] | [x] |
+| Sim time display + animation speed | [x] | [x] | [x] | [x] |
 | Entity statistics report | [x] | [x] | [x] | [x] |
 | Resource utilization report | [x] | [x] | [x] | [x] |
 | Queue statistics report | [x] | [x] | [x] | [x] |

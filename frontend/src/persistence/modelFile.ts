@@ -62,6 +62,9 @@ const modelSchema = z.object({
   runSetup: z.looseObject({}).optional(),
   nodes: z.array(nodeSchema),
   edges: z.array(edgeSchema),
+  views: z.array(z.object({
+    name: z.string(), key: z.string().length(1), x: z.number(), y: z.number(), zoom: z.number().positive(),
+  })).optional(),
   dataModules: z.object({
     entities: z.array(namedRow).optional(),
     queues: z.array(namedRow).optional(),
@@ -215,6 +218,7 @@ export function parseModelFile(text: string): ParsedModelFile {
     nodes,
     edges,
     dataModules,
+    ...(m.views?.length ? { views: m.views } : {}),
   };
   return { model, warnings };
 }

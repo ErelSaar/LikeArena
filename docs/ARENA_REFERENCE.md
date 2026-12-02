@@ -235,4 +235,12 @@ in sections, OK/Cancel/Help buttons.
 38. Failures (Failure data module, attached to a Resource): Time (Up Time / Down Time) or Count (uses = releases).
     Rules Ignore and Wait; Preempt is not available. A failure takes all units of the resource down. The report adds
     "Fraction of Time Failed".
+39. Animation replays replication 1 after the server has computed the run (results do not depend on the animation
+    or its frame rate). Go animates, Step (F10) jumps to the next event, Fast-Forward skips to the end, Pause (Esc),
+    End stops the run. The event log is limited to 20,000 events; longer runs animate their beginning only (the
+    run-complete message says so). Entities moving by Route / Transport / Convey travel on a straight line between
+    the two modules; queues are drawn above modules, entities in service inside, resource states as coloured
+    squares (busy / idle / failed / inactive) and Create / Dispose counters below. Entity pictures are simple shapes.
+40. While a run is animated the model is read-only (Arena: the model is in run mode until End).
+41. Named Views (View > Named Views) store a canvas position with a one-character hot key in the model.
 

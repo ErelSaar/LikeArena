@@ -13,6 +13,7 @@ import ReportView from './reports/ReportView';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { startAutosave, loadRecentFiles } from './persistence/session';
 import { offerRecovery } from './commands';
+import { useRunStore } from './store/runStore';
 
 import { useUIStore } from './store/uiStore';
 import { useModelStore } from './store/modelStore';
@@ -76,6 +77,20 @@ function VResizer({ onResize }: { onResize: (dy: number) => void }) {
   return <div className="resizer-v" onMouseDown={handleMouseDown} />;
 }
 
+/** Covers a panel while a run is animated: the model is read-only until End. */
+function RunLock({ children }: { children: React.ReactNode }) {
+  const locked = useRunStore(s => s.status === 'animating' || s.status === 'paused');
+  return (
+    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+      {children}
+      {locked && (
+        <div title="The model cannot be edited during a run. Press End to edit."
+          style={{ position: 'absolute', inset: 0, background: 'rgba(220,220,220,0.45)', cursor: 'not-allowed', zIndex: 20 }} />
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const ui = useUIStore();
   const store = useModelStore();
@@ -136,7 +151,7 @@ export default function App() {
         {ui.projectBarVisible && (
           <>
             <div style={{ width: ui.projectBarWidth, flexShrink: 0, overflow: 'hidden' }}>
-              <ProjectBar />
+              <RunLock><ProjectBar /></RunLock>
             </div>
             <HResizer onResize={handleHResize} />
           </>
@@ -153,7 +168,7 @@ export default function App() {
             <>
               <VResizer onResize={handleVResize} />
               <div style={{ height: ui.spreadsheetHeight, flexShrink: 0, overflow: 'hidden' }}>
-                <SpreadsheetView />
+                <RunLock><SpreadsheetView /></RunLock>
               </div>
             </>
           )}

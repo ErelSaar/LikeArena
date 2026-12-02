@@ -10,6 +10,7 @@ import { nextNumberedName, uniqueCopyName } from '../modules/naming';
 import { connectionProblem, entriesOf, exitsOf, firstFreeExit, nodeSize } from '../modules/exits';
 import type { ProcessConfig, CreateConfig, BatchConfig, ResourceData, QueueData } from '../modules/types';
 import type { DataKind } from '../modules/references';
+import { useRunStore } from './runStore';
 
 // ---------------------------------------------------------------------------
 // History model
@@ -211,6 +212,12 @@ function renameReferences(d: Draft<ArenaModel>, kind: DataKind, oldName: string,
   }
 }
 
+/** The model cannot be changed while a run is being animated (Arena: End the run to edit). */
+export function isRunLocked(): boolean {
+  const st = useRunStore.getState().status;
+  return st === 'animating' || st === 'paused' || st === 'running';
+}
+
 let documentCounter = 0;
 
 function freshDocumentState(model: ArenaModel, fileName: string | null) {
@@ -285,6 +292,7 @@ export const useModelStore = create<ModelState>()((set, get) => {
     clipboard: null,
 
     commit: (label, recipe) => {
+      if (isRunLocked()) return;
       flushTransaction();
       const s = get();
       const next = produce(s.model, recipe);
@@ -303,6 +311,7 @@ export const useModelStore = create<ModelState>()((set, get) => {
     },
 
     applyTransient: (recipe) => {
+      if (isRunLocked()) return;
       const s = get();
       const next = produce(s.model, recipe);
       if (next === s.model) return;

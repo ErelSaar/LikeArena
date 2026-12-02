@@ -3,6 +3,7 @@ import { useUIStore } from '../store/uiStore';
 import { useRunStore } from '../store/runStore';
 import { shortcut } from '../platform';
 import * as cmd from '../commands';
+import { useAnimStore } from '../animation/animStore';
 
 function ToolbarBtn({ title, onClick, disabled, active, children }: {
   title: string;
@@ -71,13 +72,19 @@ function StandardToolbar() {
 function RunToolbar() {
   const status = useRunStore(s => s.status);
   const results = useRunStore(s => s.results);
-  const reset = useRunStore(s => s.reset);
+  const speed = useRunStore(s => s.speed);
+  const setSpeed = useRunStore(s => s.setSpeed);
+  const animTime = useAnimStore(s => s.snapshot?.time);
   const ui = useUIStore();
-  const endTime = results ? results.endTimes[results.endTimes.length - 1] : null;
+  const running = status === 'running';
+  const animating = status === 'animating';
+  const inRun = animating || status === 'paused';
+  const clock = inRun ? (animTime ?? 0) : results ? results.endTimes[0] : 0;
+  const unit = results?.baseTimeUnit ?? '';
 
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-      <ToolbarBtn title="Run Setup..." onClick={() => ui.openModuleDialog('RunSetup')}>
+      <ToolbarBtn title="Run Setup..." onClick={() => ui.openModuleDialog('RunSetup')} disabled={inRun || running}>
         <svg width={14} height={14} viewBox="0 0 14 14">
           <rect x={1} y={2} width={12} height={10} fill="white" stroke="#333" strokeWidth={1} />
           <line x1={3} y1={5} x2={11} y2={5} stroke="#333" strokeWidth={1} />
@@ -87,18 +94,31 @@ function RunToolbar() {
 
       <span className="toolbar-separator" />
 
-      <ToolbarBtn
-        title="Go (F5)"
-        onClick={() => { cmd.runSimulation(); }}
-        disabled={status === 'running'}
-        active={status === 'running'}
-      >
+      <ToolbarBtn title="Go (F5)" onClick={() => { cmd.runSimulation(); }} disabled={running || animating} active={animating}>
+        <svg width={14} height={14} viewBox="0 0 14 14"><polygon points="3,2 11,7 3,12" fill={animating ? '#008000' : '#004400'} /></svg>
+      </ToolbarBtn>
+      <ToolbarBtn title="Step (F10)" onClick={() => { cmd.stepSimulation(); }} disabled={running}>
         <svg width={14} height={14} viewBox="0 0 14 14">
-          <polygon points="3,2 11,7 3,12" fill={status === 'running' ? '#008000' : '#004400'} />
+          <polygon points="2,2 8,7 2,12" fill="#333" /><rect x={9} y={2} width={3} height={10} fill="#333" />
         </svg>
       </ToolbarBtn>
+      <ToolbarBtn title="Fast-Forward" onClick={() => { cmd.fastForward(); }} disabled={running}>
+        <svg width={14} height={14} viewBox="0 0 14 14">
+          <polygon points="1,2 7,7 1,12" fill="#333" /><polygon points="7,2 13,7 7,12" fill="#333" />
+        </svg>
+      </ToolbarBtn>
+      <ToolbarBtn title="Pause (Esc)" onClick={cmd.pauseSimulation} disabled={!animating}>
+        <svg width={14} height={14} viewBox="0 0 14 14">
+          <rect x={2} y={2} width={4} height={10} fill="#333" /><rect x={8} y={2} width={4} height={10} fill="#333" />
+        </svg>
+      </ToolbarBtn>
+      <ToolbarBtn title="End" onClick={cmd.endSimulation} disabled={!inRun}>
+        <svg width={14} height={14} viewBox="0 0 14 14"><rect x={2} y={2} width={10} height={10} fill="#c00000" /></svg>
+      </ToolbarBtn>
 
-      <ToolbarBtn title="Reports" onClick={cmd.showReport} disabled={!results}>
+      <span className="toolbar-separator" />
+
+      <ToolbarBtn title="Reports" onClick={cmd.showReport} disabled={!results || inRun}>
         <svg width={14} height={14} viewBox="0 0 14 14">
           <rect x={2} y={1} width={10} height={12} fill="white" stroke="#333" strokeWidth={1} />
           <rect x={4} y={7} width={1.5} height={4} fill="#1a5fb4" />
@@ -107,32 +127,36 @@ function RunToolbar() {
         </svg>
       </ToolbarBtn>
 
-      <ToolbarBtn title="End (clear results)" disabled={status === 'idle' || status === 'running'}
-        onClick={() => { reset(); ui.setStatusMessage('Results cleared.'); }}>
-        <svg width={14} height={14} viewBox="0 0 14 14">
-          <rect x={2} y={2} width={10} height={10} fill="#c00000" />
-        </svg>
-      </ToolbarBtn>
+      <label title="Animation speed: simulated time per real second" style={{ display: 'flex', alignItems: 'center', gap: 3, marginLeft: 6, fontSize: 10 }}>
+        Speed
+        <input
+          type="range" min={-2} max={5} step={0.05} aria-label="Animation speed"
+          value={Math.log10(Math.max(0.01, speed))}
+          onChange={e => setSpeed(10 ** Number(e.target.value))}
+          style={{ width: 80 }}
+        />
+        <span style={{ minWidth: 70, fontFamily: 'monospace' }}>{formatSpeed(speed)}{unit ? ` ${unit.slice(0, 3).toLowerCase()}/s` : '/s'}</span>
+      </label>
 
       <div
-        title={results ? `Simulation time at the end of the last replication (${results.baseTimeUnit})` : 'Simulation time'}
+        data-testid="sim-clock"
+        title={results ? `Simulation time (${results.baseTimeUnit})` : 'Simulation time'}
         style={{
-          marginLeft: 6,
-          padding: '1px 6px',
-          background: 'white',
-          border: '1px solid var(--chrome-border)',
-          borderTopColor: '#666',
-          borderLeftColor: '#666',
-          fontSize: 11,
-          minWidth: 80,
-          textAlign: 'right',
-          fontFamily: 'monospace',
+          marginLeft: 6, padding: '1px 6px', background: 'white',
+          border: '1px solid var(--chrome-border)', borderTopColor: '#666', borderLeftColor: '#666',
+          fontSize: 11, minWidth: 90, textAlign: 'right', fontFamily: 'monospace',
         }}
       >
-        {status === 'running' ? 'Running…' : `T = ${(endTime ?? 0).toFixed(2)}`}
+        {running ? 'Running…' : `T = ${clock.toFixed(2)}`}
       </div>
     </div>
   );
+}
+
+function formatSpeed(v: number): string {
+  if (v >= 100) return v.toFixed(0);
+  if (v >= 1) return v.toFixed(1);
+  return v.toPrecision(2);
 }
 
 export default function Toolbars() {

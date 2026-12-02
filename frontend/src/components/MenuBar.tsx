@@ -24,6 +24,8 @@ export default function MenuBar() {
   const hasClipboard = useModelStore(s => !!s.clipboard?.nodes.length);
   const menuRef = useRef<HTMLDivElement>(null);
   const running = useRunStore(s => s.status === 'running');
+  const runStatus = useRunStore(s => s.status);
+  const inRun = runStatus === 'animating' || runStatus === 'paused';
   const hasResults = useRunStore(s => !!s.results);
 
   useEffect(() => {
@@ -78,6 +80,8 @@ export default function MenuBar() {
         { separator: true },
         { label: 'Grid', checked: ui.showGrid, action: () => ui.setShowGrid(!ui.showGrid) },
         { label: 'Snap to Grid', checked: ui.snapToGrid, action: () => ui.setSnapToGrid(!ui.snapToGrid) },
+        { separator: true },
+        { label: 'Named Views...', action: () => ui.openModuleDialog('NamedViews') },
       ],
     },
     {
@@ -113,9 +117,14 @@ export default function MenuBar() {
       items: [
         { label: 'Setup...', action: () => ui.openModuleDialog('RunSetup') },
         { separator: true },
-        { label: 'Go', shortcut: 'F5', action: () => { cmd.runSimulation(); }, disabled: running },
-        { label: 'Check Model', shortcut: 'F4', action: () => { cmd.checkModel(); } },
-        { label: 'Reports', action: cmd.showReport, disabled: !hasResults },
+        { label: 'Go', shortcut: 'F5', action: () => { cmd.runSimulation(); }, disabled: running || runStatus === 'animating' },
+        { label: 'Step', shortcut: 'F10', action: () => { cmd.stepSimulation(); }, disabled: running },
+        { label: 'Fast-Forward', action: () => { cmd.fastForward(); }, disabled: running },
+        { label: 'Pause', shortcut: 'Esc', action: cmd.pauseSimulation, disabled: runStatus !== 'animating' },
+        { label: 'End', action: cmd.endSimulation, disabled: !inRun },
+        { separator: true },
+        { label: 'Check Model', shortcut: 'F4', action: () => { cmd.checkModel(); }, disabled: inRun },
+        { label: 'Reports', action: cmd.showReport, disabled: !hasResults || inRun },
       ],
     },
     {

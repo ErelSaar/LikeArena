@@ -439,3 +439,24 @@ def test_tally_histogram():
     assert h['observations'] == 500
     assert len(h['bins']) == 20
     assert sum(b['count'] for b in h['bins']) == 500
+
+
+def test_events_carry_what_the_animation_needs():
+    m = model([create('c', 'C', const(10), max_arrivals=2), process('p', 'P', const(3), [('R', 1)]), dispose('d', 'D')],
+              chain('c', 'p', 'd'), resources=[resource('R')], length=100)
+    events = run_replications(m)['events']
+    first = [ev for ev in events if ev['entityId'] == 'e1']
+    assert [ev['action'] for ev in first] == ['create', 'enter', 'queue', 'seize', 'delay', 'release', 'dispose']
+    assert first[0]['data'] == {'type': 'Entity 1'}
+    assert first[3]['data'] == {'resources': [['R', 1]]}
+    assert first[4]['data'] == {'duration': 3}
+    times = [ev['time'] for ev in events]
+    assert times == sorted(times)
+
+
+def test_capacity_and_failure_events_are_logged():
+    sched = [{'name': 'S', 'type': 'Capacity', 'timeUnits': 'Minutes', 'durations': [{'value': 2, 'duration': 30}, {'value': 0, 'duration': 30}]}]
+    m = model([create('c', 'C', const(100), max_arrivals=1), dispose('d', 'D')], chain('c', 'd'),
+              resources=[resource('R', type='Based on Schedule', schedule='S')], schedules=sched, length=100)
+    caps = [(ev['time'], ev['data']['capacity']) for ev in run_replications(m)['events'] if ev['action'] == 'capacity']
+    assert caps == [(0, 2), (30, 0), (60, 2), (90, 0)]

@@ -21,6 +21,9 @@ import { useUIStore } from '../store/uiStore';
 import type { ModuleType } from '../modules/types';
 import MenuList, { type MenuItem } from '../components/MenuList';
 import { connectionProblem } from '../modules/exits';
+import AnimationLayer from '../animation/AnimationLayer';
+import { registerViewport } from './viewportBridge';
+import { useRunStore } from '../store/runStore';
 import { shortcut } from '../platform';
 import * as cmd from '../commands';
 
@@ -70,7 +73,12 @@ export default function FlowchartView() {
   const gridSize = useUIStore(s => s.gridSize);
   const showGrid = useUIStore(s => s.showGrid);
   const documentId = useModelStore(s => s.documentId);
-  const { screenToFlowPosition, fitView, setViewport } = useReactFlow();
+  const locked = useRunStore(s => s.status === 'animating' || s.status === 'paused' || s.status === 'running');
+  const { screenToFlowPosition, fitView, setViewport, getViewport } = useReactFlow();
+  useEffect(() => {
+    registerViewport({ get: getViewport, set: v => { setViewport(v, { duration: 300 }); } });
+    return () => registerViewport(null);
+  }, [getViewport, setViewport]);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
 
@@ -156,6 +164,7 @@ export default function FlowchartView() {
   }, []);
 
   const onNodeDoubleClick = useCallback((_event: React.MouseEvent, node: Node) => {
+    if (useRunStore.getState().status === 'animating' || useRunStore.getState().status === 'paused') return;
     cmd.openProperties(node.id);
   }, []);
 
@@ -163,6 +172,10 @@ export default function FlowchartView() {
     event.preventDefault();
     const type = event.dataTransfer.getData('application/likarena-module') as ModuleType;
     if (!type) return;
+    if (useRunStore.getState().status === 'animating' || useRunStore.getState().status === 'paused') {
+      useUIStore.getState().setStatusMessage('The model cannot be edited during a run. Press End to edit.');
+      return;
+    }
     // Convert from screen to canvas coordinates so the module lands under the
     // cursor at any zoom / pan.
     const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
@@ -301,10 +314,14 @@ export default function FlowchartView() {
         panOnScroll
         zoomOnScroll={false}
         deleteKeyCode={null}
+        nodesDraggable={!locked}
+        nodesConnectable={!locked}
+        elementsSelectable={!locked}
         selectionKeyCode={null}
         multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
         defaultEdgeOptions={{ type: 'smoothstep', markerEnd: EDGE_MARKER }}
       >
+        <AnimationLayer />
         {showGrid && (
           <Background variant={BackgroundVariant.Dots} gap={gridSize} size={1} color="#d0d0d0" />
         )}

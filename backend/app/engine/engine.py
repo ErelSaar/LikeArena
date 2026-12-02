@@ -424,6 +424,15 @@ class Replication:
             ev['data'] = data
         self.events.append(ev)
 
+    def _log_system(self, action: str, **data: Any) -> None:
+        """Event without an entity (resource capacity, failures) for the animation."""
+        if not self.log_events:
+            return
+        if len(self.events) >= MAX_EVENTS_LOGGED:
+            self.events_truncated = True
+            return
+        self.events.append({'time': round(self.env.now, 9), 'entityId': '', 'action': action, 'moduleId': '', 'data': data})
+
     def _eval(self, expr: CompiledExpression, entity: Optional[Entity], node: Optional[NodeSpec], what: str) -> float:
         try:
             v = expr(self, entity)
@@ -540,6 +549,8 @@ class Replication:
     def _schedule_capacity(self, res: ResourceState, sch: ScheduleSpec) -> Generator:
         while True:
             value, next_change = sch.value_at(self.env.now)
+            if value != res.capacity:
+                self._log_system('capacity', resource=res.spec.name, capacity=value)
             res.set_capacity(self.env.now, value)
             self._try_allocate()
             yield self.env.timeout(max(0.0, next_change - self.env.now))
@@ -576,7 +587,7 @@ class Replication:
             n = int(min(n_raw, c['max_arrivals'] - created))
             for _ in range(n):
                 e = self._new_entity(c['entity_type'])
-                self._log(e, 'create', node.id)
+                self._log(e, 'create', node.id, type=e.type)
                 env.process(self._flow(e, target))
             created += n
             if created >= c['max_arrivals']:
@@ -705,7 +716,7 @@ class Replication:
             self._log(e, 'queue', node.id)
             self._try_allocate()
             waited = yield w.event
-            self._log(e, 'seize', node.id)
+            self._log(e, 'seize', node.id, resources=[[r.spec.name, qty] for r, qty in needs])
 
         delay = 0.0
         if c['delay_enabled']:
@@ -718,7 +729,7 @@ class Replication:
         if c['release']:
             for r, qty in needs:
                 self._release(e, r, qty, node)
-            self._log(e, 'release', node.id)
+            self._log(e, 'release', node.id, resources=[[r.spec.name, qty] for r, qty in needs])
 
         alloc = c['allocation']
         if ps:
@@ -786,7 +797,7 @@ class Replication:
                     self._etype(key).wip.add(self.env.now, 1)
             elif kind == 'picture':
                 e.picture = key
-        self._log(e, 'assign', node.id)
+        self._log(e, 'assign', node.id, type=e.type)
 
     # ----- Record ------------------------------------------------------------------------
     def _record(self, e: Entity, node: NodeSpec) -> None:
@@ -854,7 +865,7 @@ class Replication:
             for k in keys:
                 vals = [m.attrs.get(k, 0.0) for m in members]
                 rep.attrs[k] = float(sum(vals)) if crit == 'Sum' else float(math.prod(vals))
-        self._log(rep, 'batch', node.id, members=[f'e{m.serial}' for m in members])
+        self._log(rep, 'batch', node.id, members=[f'e{m.serial}' for m in members], type=rep.type)
         return rep, self._next(node, 'out')
 
     # ----- Separate ----------------------------------------------------------------------
@@ -874,7 +885,7 @@ class Replication:
                 if not c['retain']:
                     m.attrs = dict(e.attrs)
                 self._etype(m.type).wip.add(self.env.now, 1)
-                self._log(m, 'split', node.id)
+                self._log(m, 'split', node.id, type=m.type)
                 self.env.process(self._flow(m, target))
             if e.held:
                 raise SimulationError(f"'{node.name}': a batch holding a resource cannot be split.", node.id)
@@ -890,7 +901,7 @@ class Replication:
             d.attrs = dict(e.attrs)
             d.picture = e.picture
             d.va, d.nva, d.wait, d.transfer, d.other = e.times()
-            self._log(d, 'duplicate', node.id, original=f'e{e.serial}')
+            self._log(d, 'duplicate', node.id, original=f'e{e.serial}', type=d.type)
             self.env.process(self._flow(d, dup_target))
         return e, self._next(node, 'original')
 
@@ -1009,11 +1020,13 @@ class Replication:
                 res.pending -= 1
             res.failed += 1
             res.tp_failed.update(env.now, 1)
+            self._log_system('fail', resource=res.spec.name)
             down = self._eval_failure(f.down, f, res, 'down time') * f.down_factor
             yield env.timeout(max(0.0, down))
             res.failed -= 1
             if not res.failed:
                 res.tp_failed.update(env.now, 0)
+                self._log_system('repair', resource=res.spec.name)
             self._try_allocate()
             self._request_scan()
 

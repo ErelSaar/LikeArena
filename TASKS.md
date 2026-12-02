@@ -1,9 +1,10 @@
 # LikeArena — Task Tracking
 
 ## CURRENT CHECKPOINT
-Upgrade plan in docs/UPGRADE_SPEC.md. Phases A, B, C, E and F are COMPLETE.
-Course booklet coverage: docs/BOOKLET_COVERAGE.md (every exercise solvable; animation still missing).
-NEXT: D (animation + Pause/Step/Fast-Forward, hot keys).
+Upgrade plan in docs/UPGRADE_SPEC.md: ALL phases (A-F) COMPLETE (2026-12-02).
+Course booklet coverage: docs/BOOKLET_COVERAGE.md — every exercise supported, incl. animation.
+NEXT: no planned phase left. Candidates: Enter/Leave/PickStation, Preempt failures, guided transporters,
+Write to File, conveyor animation along the segment path.
 
 Both servers running:
 - Frontend: http://localhost:5173
@@ -58,7 +59,13 @@ Both servers running:
 - [x] Frontend: schemas, multi-entry Match node, Failure spreadsheet, resource failures column
 - [x] Tests: 154 pytest (hand-computed), 56 Vitest, 35 Playwright
 
-## Upgrade Phase D — see docs/UPGRADE_SPEC.md §6 and docs/BOOKLET_COVERAGE.md
+## Upgrade Phase D — Run controls & animation (COMPLETE)
+- [x] Events carry entity type, seized/released resources, capacity changes, failures/repairs
+- [x] Playback engine (frontend/src/animation/playback.ts): state = f(events <= t), frame-rate independent
+- [x] Go / Step (F10) / Fast-Forward / Pause (Esc) / End, speed slider, sim clock, run-complete prompt
+- [x] Animation layer: queues, entities in service, travel between stations, counters, resource states
+- [x] Model read-only during a run; Named Views with hot keys
+- [x] Tests: 156 pytest, 62 Vitest, 39 Playwright
 
 ## In Progress — Phase 4/5
 - [ ] Entity animation on canvas during simulation playback

@@ -13,6 +13,7 @@ import RecordDialog from './dialogs/RecordDialog';
 import RunSetupDialog from './dialogs/RunSetupDialog';
 import AboutDialog from './dialogs/AboutDialog';
 import SchemaDialog from './dialogs/SchemaDialog';
+import NamedViewsDialog from './dialogs/NamedViewsDialog';
 import { TRANSFER_SCHEMA } from '../modules/transferSchema';
 
 export default function DialogManager() {
@@ -49,6 +50,10 @@ export default function DialogManager() {
         onClose={ui.closeDialog}
       />
     );
+  }
+
+  if (openDialog === 'NamedViews') {
+    return <NamedViewsDialog onClose={ui.closeDialog} />;
   }
 
   if (openDialog === 'About') {

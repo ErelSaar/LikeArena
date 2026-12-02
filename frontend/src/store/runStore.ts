@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
-export type RunStatus = 'idle' | 'running' | 'complete' | 'error';
+/** running = waiting for the server; animating / paused = replaying the run on the canvas. */
+export type RunStatus = 'idle' | 'running' | 'animating' | 'paused' | 'complete' | 'error';
 
 export interface SimEvent {
   time: number;
@@ -66,9 +67,15 @@ interface RunState {
   reportOpen: boolean;
   /** Title of the model the results belong to. */
   modelTitle: string;
+  /** The server sent only the first part of the event log (animation stops earlier than the run). */
+  eventsTruncated: boolean;
+  /** Animation speed: simulated base time units per real second. */
+  speed: number;
 
   startRun: () => void;
-  finishRun: (results: SimResults, events: SimEvent[], warnings: RunIssue[], modelTitle: string) => void;
+  finishRun: (results: SimResults, events: SimEvent[], warnings: RunIssue[], modelTitle: string, eventsTruncated?: boolean) => void;
+  setStatus: (status: RunStatus) => void;
+  setSpeed: (speed: number) => void;
   failRun: (message: string, errors: RunIssue[], warnings?: RunIssue[]) => void;
   setReportOpen: (open: boolean) => void;
   reset: () => void;
@@ -83,10 +90,14 @@ export const useRunStore = create<RunState>((set) => ({
   error: null,
   reportOpen: false,
   modelTitle: '',
+  eventsTruncated: false,
+  speed: 10,
 
   startRun: () => set({ status: 'running', error: null, errors: [] }),
-  finishRun: (results, events, warnings, modelTitle) =>
-    set({ status: 'complete', results, events, warnings, errors: [], error: null, reportOpen: true, modelTitle }),
+  finishRun: (results, events, warnings, modelTitle, eventsTruncated = false) =>
+    set({ status: 'complete', results, events, warnings, errors: [], error: null, reportOpen: false, modelTitle, eventsTruncated }),
+  setStatus: (status) => set({ status }),
+  setSpeed: (speed) => set({ speed }),
   failRun: (message, errors, warnings = []) =>
     set({ status: 'error', error: message, errors, warnings }),
   setReportOpen: (open) => set({ reportOpen: open }),

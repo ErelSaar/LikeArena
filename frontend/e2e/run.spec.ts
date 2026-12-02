@@ -35,14 +35,16 @@ test.beforeEach(async ({ page }) => {
   await openFreshApp(page);
 });
 
-test('Go (F5) shows the Category Overview report; CSV export works', async ({ page }) => {
+test('Go (F5) runs and, at the end, offers the Category Overview report; CSV export works', async ({ page }) => {
   let sent: { model: { nodes: unknown[] } } | null = null;
   await page.route('**/api/simulate', async route => {
     sent = route.request().postDataJSON();
     await route.fulfill({ json: RESULTS });
   });
   await threeModules(page);
-  await page.keyboard.press('F5');
+  await page.keyboard.press('F5');                        // runs, then animates replication 1
+  await page.getByTitle('Fast-Forward').click();           // skip the animation
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Yes' }).click();
   const report = page.getByRole('dialog', { name: 'Category Overview' });
   await expect(report).toBeVisible();
   expect(sent!.model.nodes).toHaveLength(3);

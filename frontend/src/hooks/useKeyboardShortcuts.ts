@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
 import { useUIStore } from '../store/uiStore';
-import { useModelStore } from '../store/modelStore';
+import { useModelStore, isRunLocked } from '../store/modelStore';
+import { useRunStore } from '../store/runStore';
 import * as cmd from '../commands';
+import { setViewport } from '../editor/viewportBridge';
 
 /** True when the key event should be left to a text field (native undo, typing). */
 export function isEditableTarget(target: EventTarget | null): boolean {
@@ -42,6 +44,17 @@ export function handleShortcut(e: KeyboardEvent): boolean {
     return true;
   }
 
+  if (e.key === 'F10' && !mod) {
+    e.preventDefault();
+    if (!ui.openDialog) cmd.stepSimulation();
+    return true;
+  }
+
+  if (e.key === 'Escape' && useRunStore.getState().status === 'animating') {
+    cmd.pauseSimulation();
+    return true;
+  }
+
   if (e.key === 'F5' && !mod) {
     e.preventDefault(); // never reload the page (and lose the model) by accident
     if (!ui.openDialog) cmd.runSimulation();
@@ -49,6 +62,25 @@ export function handleShortcut(e: KeyboardEvent): boolean {
   }
 
   if (ui.openDialog || isEditableTarget(e.target)) return false;
+
+  // Named View hot keys: a single letter / digit shows the saved view (also during a run).
+  if (!mod && !e.altKey && e.key.length === 1) {
+    const view = (useModelStore.getState().model.views ?? []).find(v => v.key === e.key.toLowerCase());
+    if (view) {
+      e.preventDefault();
+      setViewport(view);
+      ui.setStatusMessage(`View: ${view.name}`);
+      return true;
+    }
+  }
+
+  // While a run is animated only view and run keys work (Arena: End the run to edit).
+  if (isRunLocked()) {
+    if (mod || e.key === 'Delete' || e.key === 'Backspace') {
+      ui.setStatusMessage('The model cannot be edited during a run. Press End to edit.');
+      return true;
+    }
+  }
 
   if (mod && !e.altKey) {
     if (key === 'z' && !e.shiftKey) { e.preventDefault(); cmd.undo(); return true; }

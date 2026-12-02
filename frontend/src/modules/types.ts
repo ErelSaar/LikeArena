@@ -408,6 +408,9 @@ export interface DataModules {
   failures: FailureData[];
 }
 
+/** Arena Named View: a saved canvas position with a one-key hot key. */
+export interface NamedView { name: string; key: string; x: number; y: number; zoom: number }
+
 export interface ArenaModel {
   version: string;
   metadata: ModelMetadata;
@@ -415,4 +418,5 @@ export interface ArenaModel {
   nodes: ArenaNode[];
   edges: ArenaEdge[];
   dataModules: DataModules;
+  views?: NamedView[];
 }

@@ -4,6 +4,7 @@
 import { useModelStore } from './store/modelStore';
 import { useUIStore, type DialogType } from './store/uiStore';
 import { useRunStore, type RunIssue, type SimResults, type SimEvent } from './store/runStore';
+import * as anim from './animation/controller';
 import { parseModelFile, serializeModel, suggestedFileName, ModelFileError } from './persistence/modelFile';
 import {
   supportsFileSystemAccess, getCurrentHandle, setCurrentHandle,
@@ -213,14 +214,14 @@ export function openProperties(nodeId?: string) {
 // --- Run ---------------------------------------------------------------------------
 
 
-/** Run > Go: checks the model on the server and runs all replications. */
-export async function runSimulation(): Promise<void> {
+/** Checks the model on the server and runs all replications. Resolves true on success. */
+async function computeRun(): Promise<boolean> {
   const run = useRunStore.getState();
-  if (run.status === 'running') return;
+  if (run.status === 'running') return false;
   const doc = model().model;
   if (doc.nodes.length === 0) {
     status('No modules on the canvas. Add modules before running.');
-    return;
+    return false;
   }
   run.startRun();
   status('Checking model and running simulation...');
@@ -236,7 +237,7 @@ export async function runSimulation(): Promise<void> {
     useRunStore.getState().failRun(msg, []);
     status(msg);
     await showError('Run', msg);
-    return;
+    return false;
   }
 
   let body: unknown = null;
@@ -262,14 +263,78 @@ export async function runSimulation(): Promise<void> {
     } else {
       await showError('Run', message);
     }
-    return;
+    return false;
   }
 
-  const result = body as { results: SimResults; events: SimEvent[]; warnings?: RunIssue[] };
+  const result = body as { results: SimResults; events: SimEvent[]; warnings?: RunIssue[]; eventsTruncated?: boolean };
   const warnings = result.warnings ?? [];
-  useRunStore.getState().finishRun(result.results, result.events ?? [], warnings, documentName());
-  const n = result.results.replications;
-  status(`Simulation complete: ${n} replication${n === 1 ? '' : 's'}.${warnings.length ? ` ${warnings.length} warning(s) — see the report.` : ''}`);
+  useRunStore.getState().finishRun(result.results, result.events ?? [], warnings, documentName(), !!result.eventsTruncated);
+  anim.load(result.events ?? [], doc, result.results.endTimes[0] ?? 0, () => { void onRunFinished(); });
+  // Default speed: replication 1 plays in about a minute.
+  const end = result.results.endTimes[0] ?? 0;
+  if (end > 0) useRunStore.getState().setSpeed(Math.max(0.01, end / 60));
+  return true;
+}
+
+async function onRunFinished(): Promise<void> {
+  const r = useRunStore.getState();
+  if (!r.results) return;
+  const n = r.results.replications;
+  const nw = r.warnings.length;
+  status(`Simulation complete: ${n} replication${n === 1 ? '' : 's'}.${nw ? ` ${nw} warning(s) — see the report.` : ''}`);
+  const truncated = r.eventsTruncated
+    ? '\n\nThe animation showed only the first part of replication 1 (the event log is limited); the results cover the whole run.'
+    : '';
+  const answer = await ui().showMessageBox({
+    title: 'LikeArena',
+    message: `The simulation has run to completion.${truncated}\n\nWould you like to see the results?`,
+    buttons: ['Yes', 'No'],
+    icon: 'question',
+  });
+  if (answer === 'Yes') useRunStore.getState().setReportOpen(true);
+}
+
+const isAnimating = () => ['animating', 'paused'].includes(useRunStore.getState().status);
+
+/** Run > Go (F5): runs the model and animates replication 1; resumes a paused run. */
+export async function runSimulation(): Promise<void> {
+  const st = useRunStore.getState().status;
+  if (st === 'paused') { anim.play(); status('Running…'); return; }
+  if (st === 'animating' || st === 'running') return;
+  if (await computeRun()) { anim.play(); status('Animating replication 1…'); }
+}
+
+/** Run > Step (F10): advances the animation to the next event. */
+export async function stepSimulation(): Promise<void> {
+  const st = useRunStore.getState().status;
+  if (st === 'running') return;
+  if (!isAnimating() && !(await computeRun())) return;
+  anim.step();
+  status(`Step: T = ${anim.currentAnimTime().toFixed(2)}`);
+}
+
+/** Run > Pause (Esc while running). */
+export function pauseSimulation(): void {
+  if (useRunStore.getState().status !== 'animating') return;
+  anim.pause();
+  status(`Paused at T = ${anim.currentAnimTime().toFixed(2)}. Go (F5) continues, Step (F10) advances one event.`);
+}
+
+/** Run > Fast-Forward: finishes the run without animating the rest. */
+export async function fastForward(): Promise<void> {
+  const st = useRunStore.getState().status;
+  if (st === 'running') return;
+  if (!isAnimating() && !(await computeRun())) return;
+  anim.fastForward();
+}
+
+/** Run > End: stops the animation; the model can be edited again. Results stay available. */
+export function endSimulation(): void {
+  const r = useRunStore.getState();
+  if (r.status === 'running') return;
+  anim.stop();
+  r.setStatus(r.results ? 'complete' : 'idle');
+  status('Run ended.');
 }
 
 export function showReport() {
