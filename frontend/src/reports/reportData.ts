@@ -5,7 +5,7 @@ import type { ReportCategory, SimResults, StatSummary, SummaryRow } from '../sto
 export interface StatDef {
   key: string;
   label: string;
-  kind: 'time' | 'count' | 'number' | 'fraction' | 'cost';
+  kind: 'time' | 'count' | 'number' | 'fraction' | 'cost' | 'percent';
 }
 
 interface GroupDef {
@@ -25,6 +25,7 @@ const C = (key: string, label: string): StatDef => ({ key, label, kind: 'count' 
 const N = (key: string, label: string): StatDef => ({ key, label, kind: 'number' });
 const F = (key: string, label: string): StatDef => ({ key, label, kind: 'fraction' });
 const M = (key: string, label: string): StatDef => ({ key, label, kind: 'cost' });
+const P = (key: string, label: string): StatDef => ({ key, label, kind: 'percent' });
 
 // Arena costing (reported only when a cost rate is set in the Entity or Resource spreadsheet).
 const ALLOCATION_COSTS = [M('VACost', 'VA Cost'), M('NVACost', 'NVA Cost'), M('WaitCost', 'Wait Cost'),
@@ -59,6 +60,11 @@ export const SECTIONS: SectionDef[] = [
     { title: 'Cost', stats: [M('BusyCost', 'Busy Cost'), M('IdleCost', 'Idle Cost'), M('UsageCost', 'Usage Cost'),
       M('TotalCost', 'Total Cost')] },
   ] },
+  // Arena Frequencies: time in each resource state (StateSet, or Idle / Busy / Failed / Inactive).
+  { id: 'frequency', title: 'Frequencies — Resource States', category: 'frequencies', groups: [
+    { title: 'State', stats: [P('Percent', 'Standard Percent'), C('Occurrences', 'Number of Occurrences'),
+      T('AverageTime', 'Average Time')] },
+  ] },
   { id: 'transporter', title: 'Transporter', category: 'transporters', groups: [
     { title: 'Usage', stats: [N('NumberBusy', 'Number Busy'), F('Utilization', 'Utilization')] },
   ] },
@@ -85,7 +91,7 @@ export function fmt(v: number | null | undefined, kind: StatDef['kind']): string
   if (v === null || v === undefined || Number.isNaN(v)) return '—';
   if (Math.abs(v) < 1e-12) v = 0;
   if (kind === 'count' && Number.isInteger(v)) return v.toLocaleString('en-US');
-  if (kind === 'count' || kind === 'cost') return v.toFixed(2);
+  if (kind === 'count' || kind === 'cost' || kind === 'percent') return v.toFixed(2);
   return v.toFixed(4);
 }
 

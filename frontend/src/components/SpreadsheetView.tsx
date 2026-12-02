@@ -18,7 +18,7 @@ import ModuleSheet from './ModuleSheet';
 // ---------------------------------------------------------------------------
 
 const DATA_TABS: DataTab[] = ['Entity', 'Queue', 'Resource', 'Variable', 'Schedule', 'Set',
-  'Sequence', 'Transporter', 'Distance', 'Conveyor', 'Segment', 'File', 'Failure'];
+  'Sequence', 'Transporter', 'Distance', 'Conveyor', 'Segment', 'File', 'Failure', 'StateSet'];
 const isDataTab = (t: SpreadsheetTab): t is DataTab => (DATA_TABS as string[]).includes(t);
 
 const TIME_UNITS = ['Seconds', 'Minutes', 'Hours', 'Days'];
@@ -27,7 +27,7 @@ interface ListColumn {
   key: string;
   label: string;
   kind: 'text' | 'number' | 'select';
-  options?: string[];
+  options?: string[] | ((model: ArenaModel) => string[]);
   min?: number;
   /** Text column that may be left empty. */
   optional?: boolean;
@@ -81,6 +81,7 @@ const SHEETS: Record<DataTab, SheetDef> = {
       { key: 'costPerBusy', label: 'Busy / Hour', width: 80, kind: 'number', min: 0 },
       { key: 'costPerHour', label: 'Idle / Hour', width: 80, kind: 'number', min: 0 },
       { key: 'costPerUse', label: 'Per Use', width: 70, kind: 'number', min: 0 },
+      { key: 'stateSet', label: 'StateSet Name', width: 110, kind: 'select', options: m => ['', ...m.dataModules.stateSets.map(s => s.name)] },
       {
         key: 'failures', label: 'Failures', width: 90, kind: 'list',
         listColumns: [
@@ -218,6 +219,22 @@ const SHEETS: Record<DataTab, SheetDef> = {
     ],
     newRow: name => ({ name, type: 'Time', count: '', upTime: 'EXPO(60)', upTimeUnits: 'Minutes', downTime: 'UNIF(5, 15)', downTimeUnits: 'Minutes' }),
   },
+  StateSet: {
+    kind: 'stateSets',
+    columns: [
+      { key: 'name', label: 'Name', width: 140, kind: 'name' },
+      {
+        key: 'states', label: 'States', width: 110, kind: 'list',
+        listColumns: [
+          { key: 'state', label: 'State Name', kind: 'text' },
+          { key: 'autoState', label: 'AutoState or Failure', kind: 'select', optional: true,
+            options: m => ['', 'Idle', 'Busy', 'Failed', 'Inactive', ...m.dataModules.failures.map(f => f.name)] },
+        ],
+        newListRow: () => ({ state: '', autoState: '' }),
+      },
+    ],
+    newRow: name => ({ name, states: [] }),
+  },
   File: {
     kind: 'files',
     columns: [
@@ -273,6 +290,8 @@ function ListEditorDialog({ title, columns, rows, newRow, onSave, onClose }: {
   onSave: (rows: Record<string, string | number>[]) => void;
   onClose: () => void;
 }) {
+  const model = useModelStore(s => s.model);
+  const optionsOf = (c: ListColumn) => (typeof c.options === 'function' ? c.options(model) : c.options ?? []);
   const [local, setLocal] = useState(() => rows.map(r => Object.fromEntries(columns.map(c => [c.key, String(r[c.key] ?? '')]))));
   const [error, setError] = useState<string | null>(null);
 
@@ -281,7 +300,7 @@ function ListEditorDialog({ title, columns, rows, newRow, onSave, onClose }: {
     for (let i = 0; i < local.length; i++) {
       const row: Record<string, string | number> = {};
       for (const c of columns) {
-        const t = (local[i][c.key] || (c.kind === 'select' ? c.options?.[0] ?? '' : '')).trim();
+        const t = (local[i][c.key] || (c.kind === 'select' ? optionsOf(c)[0] ?? '' : '')).trim();
         if (c.kind === 'number') {
           const n = Number(t);
           if (t === '' || !Number.isFinite(n) || n < (c.min ?? -Infinity)) { setError(`Row ${i + 1}: ${c.label} must be a number${c.min !== undefined ? ` ≥ ${c.min}` : ''}.`); return; }
@@ -315,12 +334,12 @@ function ListEditorDialog({ title, columns, rows, newRow, onSave, onClose }: {
                 <td key={c.key}>
                   {c.kind === 'select' ? (
                     <select
-                      value={r[c.key] || c.options?.[0]}
+                      value={r[c.key] || optionsOf(c)[0]}
                       aria-label={`${c.label} ${i + 1}`}
                       onChange={e => setLocal(local.map((x, j) => j === i ? { ...x, [c.key]: e.target.value } : x))}
                       style={{ width: '100%', border: 'none', fontSize: 11 }}
                     >
-                      {(c.options ?? []).map(o => <option key={o} value={o}>{o}</option>)}
+                      {optionsOf(c).map(o => <option key={o} value={o}>{o || '(set by Seize)'}</option>)}
                     </select>
                   ) : (
                     <input

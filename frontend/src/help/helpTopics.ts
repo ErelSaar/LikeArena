@@ -127,6 +127,16 @@ export const HELP_TOPICS: HelpTopic[] = [
   ]),
   T('Seize', 'Advanced Process', 'Seize', ['Waits in Name.Queue and seizes resources; release them later with Release.'], [
     ['Resources', 'Resources and quantities.'], ['Priority', 'High(1) first.'],
+    ['Resource State', 'Optional: a state of the resources\' StateSet (e.g. Serving) shown and reported while they are seized; otherwise they are in the Busy state.'],
+  ]),
+  T('StateSet', 'Advanced Process', 'StateSet (resource states)', [
+    'Names the states of a resource (Advanced Process > StateSet spreadsheet; the resource\'s StateSet Name column in the Resource spreadsheet). '
+    + 'The animation shows the state under the module that seizes the resource, and the report (Frequencies — Resource States) gives the percent of '
+    + 'time, the number of occurrences and the average time in each state. Resources without a StateSet are reported in Idle, Busy, Failed and Inactive.',
+    'Example: Working = Busy, Waiting = Idle, Smoking Break = Inactive (a Capacity schedule at 0 during the break).',
+  ], [
+    ['State Name', 'The name shown and reported.'],
+    ['AutoState or Failure', 'Idle, Busy, Failed or Inactive: the state used when the resource is in that automatic state. A Failure name: the state while that failure is active. Empty: a state set by a Seize module (Resource State).'],
   ]),
   T('Release', 'Advanced Process', 'Release', ['Releases resources seized earlier.']),
   T('Delay', 'Advanced Process', 'Delay', ['Delays the entity (no resource).'], [

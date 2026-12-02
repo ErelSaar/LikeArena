@@ -113,7 +113,7 @@ const TRANSFER_DATA: DataTab[] = ['Sequence', 'Transporter', 'Distance', 'Convey
 const PROCESS_MODULES: ModuleItem[] = (
   ['Hold', 'Signal', 'Seize', 'Delay', 'Release', 'Match', 'ReadWrite'] as ModuleType[]
 ).map(type => ({ type, label: type, shape: <ModuleIcon type={type} /> }));
-const PROCESS_DATA: DataTab[] = ['Failure', 'File'];
+const PROCESS_DATA: DataTab[] = ['Failure', 'File', 'StateSet'];
 
 function showSheet(tab: Parameters<ReturnType<typeof useUIStore.getState>['setActiveSpreadsheetTab']>[0]) {
   const ui = useUIStore.getState();

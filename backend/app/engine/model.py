@@ -81,6 +81,9 @@ class ResourceSpec:
     busy_cost: float = 0.0        # Busy / Hour (per unit)
     idle_cost: float = 0.0        # Idle / Hour (per unit)
     use_cost: float = 0.0         # Per Use (each seize)
+    # StateSet: (state name, autostate) with autostate '', 'idle', 'busy', 'failed', 'inactive' or a
+    # failure name (lower case). None: the four automatic states only.
+    state_set: Optional[list[tuple[str, str]]] = None
 
 
 @dataclass
@@ -195,6 +198,7 @@ class CompiledModel:
 
 # --- Helpers --------------------------------------------------------------------
 
+AUTO_STATES = ('idle', 'busy', 'failed', 'inactive')   # Arena autostates of a StateSet
 PRIORITY_NAMES = {'high(1)': 1.0, 'medium(2)': 2.0, 'low(3)': 3.0, 'high': 1.0, 'medium': 2.0, 'low': 3.0}
 
 EXIT_LABEL = {'out': 'exit', 'true': 'True exit', 'false': 'False exit',
@@ -473,6 +477,36 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
         except ExpressionError as e:
             err(f"Failure '{name}': {e}")
 
+    # ---- StateSets (Arena: named resource states) ----
+    state_sets: dict[str, list[tuple[str, str]]] = {}
+    for ss in dm.get('stateSets') or []:
+        name = str(ss.get('name', '')).strip()
+        if not name:
+            continue
+        if name.lower() in state_sets:
+            err(f"StateSet name '{name}' is used twice.")
+            continue
+        states: list[tuple[str, str]] = []
+        for i, st in enumerate(ss.get('states') or []):
+            sname = str(st.get('state') or '').strip()
+            auto = str(st.get('autoState') or '').strip()
+            if not sname:
+                err(f"StateSet '{name}': state {i + 1} has no name.")
+                continue
+            if sname.lower() in [x.lower() for x, _ in states]:
+                err(f"StateSet '{name}': state '{sname}' is listed twice.")
+                continue
+            if auto and auto.lower() not in AUTO_STATES and auto.lower() not in failures:
+                err(f"StateSet '{name}': '{auto}' (state '{sname}') is neither Idle, Busy, Failed, Inactive nor a failure.")
+                continue
+            if auto and auto.lower() in [a for _, a in states]:
+                err(f"StateSet '{name}': '{auto}' is linked to two states.")
+                continue
+            states.append((sname, auto.lower()))
+        if not states:
+            err(f"StateSet '{name}' has no states.")
+        state_sets[name.lower()] = states
+
     # ---- Resources ----
     resources: dict[str, ResourceSpec] = {}
     for r in dm.get('resources') or []:
@@ -535,6 +569,12 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
                 err(f"Resource '{rspec.name}': an Infinite Capacity resource cannot fail.")
                 continue
             rspec.failures.append((failures[fname.lower()], rule))
+        sset = str(r.get('stateSet') or '').strip()
+        if sset:
+            if sset.lower() not in state_sets:
+                err(f"Resource '{rspec.name}': StateSet '{sset}' does not exist (add it in the StateSet spreadsheet).")
+            else:
+                rspec.state_set = state_sets[sset.lower()]
 
     # ---- Variables ----
     variables: dict[str, VariableSpec] = {}
@@ -1153,6 +1193,18 @@ def compile_model(model: dict[str, Any]) -> tuple[Optional[CompiledModel], list[
             c['resources'] = res_list
             c['seize'] = spec.type == 'Seize'
             c['release'] = spec.type == 'Release'
+            rstate = str(cfg.get('resourceState') or '').strip() if spec.type == 'Seize' else ''
+            c['resource_state'] = None
+            if rstate:
+                for rspec, _q in res_list:
+                    names = {x.lower(): x for x, _a in rspec.state_set or []}
+                    if rspec.state_set is None:
+                        err(f"'{spec.name}': Resource State '{rstate}' needs a StateSet for resource '{rspec.name}' "
+                            f"(Resource spreadsheet, StateSet Name).", nid)
+                    elif rstate.lower() not in names:
+                        err(f"'{spec.name}': state '{rstate}' is not in the StateSet of resource '{rspec.name}'.", nid)
+                    else:
+                        c['resource_state'] = names[rstate.lower()]
             c['delay_enabled'] = False
             c['allocation'] = 'Wait'
             if spec.type == 'Seize':

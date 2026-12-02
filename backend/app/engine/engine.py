@@ -94,10 +94,11 @@ COST_KEYS = ('VACost', 'NVACost', 'WaitCost', 'TransferCost', 'OtherCost')
 
 
 class Waiter:
-    __slots__ = ('entity', 'needs', 'event', 'enter_time', 'seq', 'priority', 'queue', 'group')
+    __slots__ = ('entity', 'needs', 'event', 'enter_time', 'seq', 'priority', 'queue', 'group', 'resource_state')
 
     def __init__(self, entity: Entity, needs: list[tuple['ResourceState', float]], event: Optional[simpy.Event],
-                 enter_time: float, seq: int, priority: float, queue: 'QueueState', group: Any = None):
+                 enter_time: float, seq: int, priority: float, queue: 'QueueState', group: Any = None,
+                 resource_state: Optional[str] = None):
         self.entity = entity
         self.needs = needs
         self.event = event
@@ -106,6 +107,7 @@ class Waiter:
         self.priority = priority
         self.queue = queue
         self.group = group
+        self.resource_state = resource_state   # Seize "Resource State" (StateSet state while busy)
 
 
 class QueueState:
@@ -163,6 +165,77 @@ class ResourceState:
         self.tp_failed = TimePersistent(now, 0)
         self.seized = Counter()
         self.queues: list[QueueState] = []
+        # Named states (Arena StateSet / Frequencies): current state, time and occurrences per state.
+        self.seize_state: Optional[str] = None
+        self.fail_names: list[str] = []
+        self.on_state: Any = None              # callback(resource, state, kind) for the animation
+        self.state, self.state_kind = self.current_state()
+        self.state_since = now
+        self.state_time: dict[str, float] = {n: 0.0 for n in self.state_names()}
+        self.state_count: dict[str, int] = {n: 0 for n in self.state_names()}
+        self.state_count[self.state] = 1
+
+    def state_names(self) -> list[str]:
+        """States reported for this resource: its StateSet, or the automatic states it can be in."""
+        if self.spec.state_set is not None:
+            return [n for n, _ in self.spec.state_set]
+        names = ['Idle', 'Busy']
+        if self.spec.failures:
+            names.append('Failed')
+        if self.spec.schedule is not None:
+            names.append('Inactive')
+        return names
+
+    def _named(self, auto: str) -> Optional[str]:
+        for name, a in self.spec.state_set or []:
+            if a == auto:
+                return name
+        return None
+
+    def current_state(self) -> tuple[str, str]:
+        """(state name, kind) with kind idle / busy / failed / inactive / seize (a Seize Resource State)."""
+        if self.failed:
+            f = self.fail_names[-1].lower() if self.fail_names else ''
+            return (self._named(f) or self._named('failed') or 'Failed'), 'failed'
+        if self.busy > 1e-12:
+            if self.seize_state:
+                return self.seize_state, 'seize'
+            return (self._named('busy') or 'Busy'), 'busy'
+        if not math.isinf(self.capacity) and self.capacity <= 0:
+            return (self._named('inactive') or 'Inactive'), 'inactive'
+        return (self._named('idle') or 'Idle'), 'idle'
+
+    def refresh_state(self, now: float) -> None:
+        new, kind = self.current_state()
+        if new == self.state:
+            self.state_kind = kind
+            return
+        spent = now - self.state_since
+        self.state_time[self.state] = self.state_time.get(self.state, 0.0) + spent
+        if spent <= 0:
+            self.state_count[self.state] -= 1   # left at once: not an occurrence
+        self.state, self.state_kind, self.state_since = new, kind, now
+        self.state_count[new] = self.state_count.get(new, 0) + 1
+        if self.on_state:
+            self.on_state(self, new, kind)
+
+    def clear_states(self, now: float) -> None:
+        self.state_time = {n: 0.0 for n in self.state_time}
+        self.state_count = {n: 0 for n in self.state_count}
+        self.state_count[self.state] = 1
+        self.state_since = now
+
+    def state_report(self, now: float, start: float) -> dict[str, dict[str, Optional[float]]]:
+        total = now - start
+        out: dict[str, dict[str, Optional[float]]] = {}
+        for name in self.state_time:
+            t = self.state_time[name] + (now - self.state_since if name == self.state else 0.0)
+            n = self.state_count.get(name, 0)
+            if name == self.state and now <= self.state_since and n > 0:
+                n -= 1   # entered at the end of the run: lasted no time
+            out[name] = {'Percent': 100.0 * t / total if total > 0 else 0.0, 'Occurrences': n,
+                         'AverageTime': t / n if n else None}
+        return out
 
     def free(self) -> float:
         if self.failed or self.pending:
@@ -180,6 +253,9 @@ class ResourceState:
         self.busy += delta
         self.tp_busy.update(now, self.busy)
         self.tp_util.update(now, self._util())
+        if self.busy <= 1e-12:
+            self.seize_state = None
+        self.refresh_state(now)
         if self.busy <= 1e-12 and self.idle_event is not None and not self.idle_event.triggered:
             self.idle_event.succeed()
 
@@ -187,6 +263,7 @@ class ResourceState:
         self.capacity = cap
         self.tp_sched.update(now, cap)
         self.tp_util.update(now, self._util())
+        self.refresh_state(now)
 
 
 class TransporterUnit:
@@ -465,6 +542,9 @@ class Replication:
             return
         self._emit({'time': round(self.env.now, 9), 'entityId': '', 'action': action, 'moduleId': '', 'data': data})
 
+    def _log_state(self, r: 'ResourceState', state: str, kind: str) -> None:
+        self._log_system('state', resource=r.spec.name, state=state, kind=kind)
+
     def _station_label(self, key: Optional[str]) -> str:
         return self.cm.station_names.get(key, key) if key else ''
 
@@ -554,6 +634,7 @@ class Replication:
             r.tp_util.clear(now)
             r.tp_failed.clear(now)
             r.seized.clear()
+            r.clear_states(now)
         for c in self.counters.values():
             c.clear()
         for t in self.tallies.values():
@@ -583,6 +664,8 @@ class Replication:
                     waited = w.queue.remove(w, now)
                     self._accrue(w.entity, 'Wait', waited)
                     for r, qty in w.needs:
+                        if w.resource_state:
+                            r.seize_state = w.resource_state
                         r.change_busy(now, qty)
                         r.seized.add()
                         w.entity.held[r.spec.key] = w.entity.held.get(r.spec.key, 0.0) + qty
@@ -773,7 +856,7 @@ class Replication:
             prio = self._eval(c['priority'], e, node, 'Priority')
             q = self.queues[c['queue'].key]
             self.seq += 1
-            w = Waiter(e, needs, env.event(), env.now, self.seq, prio, q)
+            w = Waiter(e, needs, env.event(), env.now, self.seq, prio, q, resource_state=c.get('resource_state'))
             q.add(w, env.now)
             self._log(e, 'queue', node.id)
             self._try_allocate()
@@ -1087,14 +1170,18 @@ class Replication:
                     yield res.idle_event
                 res.pending -= 1
             res.failed += 1
+            res.fail_names.append(f.name)
             res.tp_failed.update(env.now, 1)
+            res.refresh_state(env.now)
             self._log_system('fail', resource=res.spec.name)
             down = self._eval_failure(f.down, f, res, 'down time') * f.down_factor
             yield env.timeout(max(0.0, down))
             res.failed -= 1
+            res.fail_names.remove(f.name)
             if not res.failed:
                 res.tp_failed.update(env.now, 0)
                 self._log_system('repair', resource=res.spec.name)
+            res.refresh_state(env.now)
             self._try_allocate()
             self._request_scan()
 
@@ -1498,6 +1585,10 @@ class Replication:
                             'moduleId': nid, 'data': {'key': key, 'v': v}})
 
         if self.log_events:
+            for r in self.resources.values():        # named states (StateSet) shown by the animation
+                if r.spec.state_set is not None:
+                    r.on_state = self._log_state
+                    self._log_state(r, r.state, r.state_kind)
             for ts in self.transporters.values():   # where each transporter unit starts
                 for u in ts.units:
                     self._log_system('vehicle', transporter=ts.spec.name, unit=u.index + 1,
@@ -1541,7 +1632,7 @@ class Replication:
         cm = self.cm
         out: dict[str, Any] = {'replication': self.index, 'endTime': t,
                                'system': {}, 'entities': {}, 'processes': {}, 'queues': {}, 'resources': {},
-                               'tallies': {}, 'counters': {}, 'variables': {}}
+                               'tallies': {}, 'counters': {}, 'variables': {}, 'frequencies': {}}
         for name, st in self.entity_stats.items():
             if st.number_in.value == 0 and st.number_out.value == 0 and st.wip.maximum == 0 and st.wip.value == 0:
                 continue
@@ -1585,6 +1676,9 @@ class Replication:
             }
             if r.spec.failures:
                 out['resources'][r.spec.name]['FractionFailed'] = r.tp_failed.mean(t)
+            # Arena Frequencies: share of time, occurrences and average time in each state.
+            for state, stats in r.state_report(t, r.tp_busy.start_time).items():
+                out['frequencies'][f'{r.spec.name}: {state}'] = stats
             if costing:
                 hours = max(0.0, t - r.tp_busy.start_time) * self.hours
                 busy_cost = busy * hours * r.spec.busy_cost

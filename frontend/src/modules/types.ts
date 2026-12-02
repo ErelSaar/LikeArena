@@ -283,6 +283,7 @@ export interface ResourceData {
   costPerBusy: number;
   costPerHour: number;
   costPerUse: number;
+  /** StateSet Name: named states of the resource (Arena StateSet data module). */
   stateSet?: string;
   failuresAllowed?: boolean;
   /** Failures attached to this resource (Failure data module) and their rule. */
@@ -422,6 +423,12 @@ export interface FailureData {
   downTimeUnits: TimeUnit;
 }
 
+/**
+ * Arena StateSet: named resource states. autoState links a state to an automatic state
+ * (Idle, Busy, Failed, Inactive) or to a Failure; '' = a state set by Seize (Resource State).
+ */
+export interface StateSetData { name: string; states: { state: string; autoState: string }[] }
+
 export interface FileData {
   name: string;
   /** Text of the file, stored in the model (uploaded from the computer). */
@@ -446,6 +453,7 @@ export interface DataModules {
   segments: SegmentData[];
   files: FileData[];
   failures: FailureData[];
+  stateSets: StateSetData[];
 }
 
 /** Arena Named View: a saved canvas position with a one-key hot key. */

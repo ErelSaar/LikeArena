@@ -4,7 +4,7 @@ import { queueModules } from '../animation/annotations';
 // Field definitions for the Advanced Transfer / Advanced Process modules. One
 // schema drives both the module dialog and the module spreadsheet.
 
-export type RefKind = 'stations' | 'transporters' | 'conveyors' | 'files' | 'sequences' | 'resources' | 'queues';
+export type RefKind = 'stations' | 'transporters' | 'conveyors' | 'files' | 'sequences' | 'resources' | 'queues' | 'states';
 
 export interface FieldDef {
   key: string;
@@ -67,6 +67,8 @@ export const TRANSFER_SCHEMA: Partial<Record<ModuleType, FieldDef[]>> = {
   Seize: [
     { key: 'priority', label: 'Priority', kind: 'select', options: ['High(1)', 'Medium(2)', 'Low(3)'] },
     { key: 'resources', label: 'Resources', kind: 'resources' },
+    { key: 'resourceState', label: 'Resource State', kind: 'ref', ref: 'states',
+      help: 'Optional: the state (from the resources\' StateSet) they are in while seized, e.g. Serving.' },
   ],
   Delay: [
     { key: 'delay', label: 'Delay Time', kind: 'dist' },
@@ -150,5 +152,6 @@ export function refOptions(model: ArenaModel, ref: RefKind): string[] {
     case 'sequences': return model.dataModules.sequences.map(s => s.name);
     case 'resources': return model.dataModules.resources.map(r => r.name);
     case 'queues': return Object.keys(queueModules(model));
+    case 'states': return [...new Set(model.dataModules.stateSets.flatMap(ss => ss.states.map(s => s.state)))];
   }
 }

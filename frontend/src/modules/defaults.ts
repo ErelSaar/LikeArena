@@ -137,6 +137,7 @@ export const defaultDataModules = (): DataModules => ({
   segments: [],
   files: [],
   failures: [],
+  stateSets: [],
 });
 
 export const defaultModel = (): ArenaModel => ({

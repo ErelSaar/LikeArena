@@ -135,4 +135,15 @@ describe('animation playback', () => {
     expect(loaded).toHaveLength(2);           // no Station modules for Ghost: not drawn
     expect(loaded[1]).toMatchObject({ at: 'sb', loaded: 'e1', travel: { from: 'sa', to: 'sb', start: 3, end: 5 } });
   });
+
+  it('follows the named state of a resource with a StateSet', () => {
+    const p = new Playback([
+      ev(0, '', 'state', '', { resource: 'Lathe', state: 'Waiting', kind: 'idle' }),
+      ev(50, '', 'state', '', { resource: 'Lathe', state: 'Smoking Break', kind: 'inactive' }),
+    ], { stationNodes: {}, resources: { Lathe: 1 } }, 100);
+    p.advanceTo(10);
+    expect(p.snapshot().resources.Lathe).toMatchObject({ state: 'Waiting', stateKind: 'idle' });
+    p.advanceTo(60);
+    expect(p.snapshot().resources.Lathe).toMatchObject({ state: 'Smoking Break', stateKind: 'inactive', capacity: 1 });
+  });
 });

@@ -31,6 +31,9 @@ export interface AnimResource {
   busy: number;
   capacity: number;
   failed: boolean;
+  /** Named state of a resource with a StateSet, and its kind (idle / busy / failed / inactive / seize). */
+  state?: string;
+  stateKind?: string;
 }
 
 /** A transporter unit (Arena transporter picture): parked at a station or moving between two. */
@@ -302,6 +305,10 @@ export class Playback {
       if (ev.action === 'capacity') r.capacity = Number(data.capacity);
       if (ev.action === 'fail') r.failed = true;
       if (ev.action === 'repair') r.failed = false;
+      if (ev.action === 'state') {
+        r.state = String(data.state ?? '');
+        r.stateKind = String(data.kind ?? '');
+      }
       return;
     }
     const id = ev.entityId;

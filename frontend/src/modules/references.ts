@@ -18,6 +18,7 @@ export const DATA_KIND_LABEL: Record<DataKind, string> = {
   segments: 'Segment',
   files: 'File',
   failures: 'Failure',
+  stateSets: 'StateSet',
 };
 
 /**
@@ -62,6 +63,12 @@ export function findReferences(model: ArenaModel, kind: DataKind, name: string):
         add(`${node.type} module "${node.config.name}"`);
       }
     }
+  }
+  if (kind === 'stateSets') {
+    for (const r of model.dataModules.resources) if (r.stateSet === name) add(`Resource "${r.name}"`);
+  }
+  if (kind === 'failures') {
+    for (const ss of model.dataModules.stateSets) if (ss.states.some(s => s.autoState === name)) add(`StateSet "${ss.name}"`);
   }
   if (kind === 'distances') {
     for (const t of model.dataModules.transporters) if (t.distanceSet === name) add(`Transporter "${t.name}"`);

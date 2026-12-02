@@ -203,7 +203,9 @@ function renameReferences(d: Draft<ArenaModel>, kind: DataKind, oldName: string,
   if (kind === 'segments') for (const c of d.dataModules.conveyors) if (c.segmentSet === oldName) c.segmentSet = newName;
   if (kind === 'failures') {
     for (const r of d.dataModules.resources) for (const f of r.failures ?? []) if (f.failureName === oldName) f.failureName = newName;
+    for (const ss of d.dataModules.stateSets) for (const s of ss.states) if (s.autoState === oldName) s.autoState = newName;
   }
+  if (kind === 'stateSets') for (const r of d.dataModules.resources) if (r.stateSet === oldName) r.stateSet = newName;
   const setType = { resources: 'Resource', queues: 'Queue', entities: 'Entity' } as Record<string, string>;
   if (setType[kind]) {
     for (const st of d.dataModules.sets) {

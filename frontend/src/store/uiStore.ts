@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import type { ModuleType } from '../modules/types';
 
 export type DataTab = 'Entity' | 'Queue' | 'Resource' | 'Variable' | 'Schedule' | 'Set'
-  | 'Sequence' | 'Transporter' | 'Distance' | 'Conveyor' | 'Segment' | 'File' | 'Failure';
+  | 'Sequence' | 'Transporter' | 'Distance' | 'Conveyor' | 'Segment' | 'File' | 'Failure' | 'StateSet';
 export type ModuleTab = ModuleType;
 /** Spreadsheet shows a data module, or all flowchart modules of one type (Arena behaviour). */
 export type SpreadsheetTab = DataTab | ModuleTab;

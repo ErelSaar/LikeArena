@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SimResults } from '../store/runStore';
-import { repNames, repValue, toReplicationCsv, type RepValues } from './reportData';
+import { fmt, repNames, repValue, toCsv, toReplicationCsv, type RepValues } from './reportData';
 
 const s = (average: number) => ({ average, halfWidth: null, minimum: average, maximum: average });
 
@@ -9,6 +9,7 @@ function results(): SimResults {
     replications: 2, baseTimeUnit: 'Minutes', replicationLength: 100, warmup: 0, seed: 1, endTimes: [100, 100],
     summary: {
       system: [], entities: [], processes: [], transporters: [], conveyors: [], tallies: [], counters: [], variables: [],
+      frequencies: [{ name: 'Teller: Smoking Break', stats: { Percent: s(12.5), Occurrences: s(3), AverageTime: s(10) } }],
       queues: [{ name: 'B.Queue', stats: { WaitingTime: s(1) } }, { name: 'A.Queue', stats: { WaitingTime: s(2) } }],
       resources: [{ name: 'Teller', stats: { InstantaneousUtilization: s(0.5) } }],
     },
@@ -44,5 +45,14 @@ describe('Category by Replication', () => {
     expect(lines).toContain('2,Queue,A.Queue,Waiting Time,');
     expect(lines).toContain('2,Resource,Teller,Instantaneous Utilization,0.6');
     expect(lines.filter(l => l.startsWith('2,'))).toHaveLength(3);
+  });
+});
+
+describe('Frequencies (resource states)', () => {
+  it('reports the percent, occurrences and average time of each state', () => {
+    const lines = toCsv(results()).split('\n');
+    expect(lines).toContain('Frequencies — Resource States,Teller: Smoking Break,Standard Percent,12.5,Insufficient,12.5,12.5');
+    expect(lines).toContain('Frequencies — Resource States,Teller: Smoking Break,Number of Occurrences,3,Insufficient,3,3');
+    expect(fmt(12.5, 'percent')).toBe('12.50');
   });
 });

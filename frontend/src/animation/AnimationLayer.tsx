@@ -1,6 +1,6 @@
 import { ViewportPortal } from '@xyflow/react';
 import { useAnimStore } from './animStore';
-import { travelProgress, type AnimEntity } from './playback';
+import { travelProgress, type AnimEntity, type AnimResource } from './playback';
 import { useModelStore } from '../store/modelStore';
 import { useRunStore } from '../store/runStore';
 import { EntityPicture } from './pictures';
@@ -22,8 +22,13 @@ const GAP = 15;
 /** Distance between transporter units parked at the same station. */
 const VEHICLE_GAP = 36;
 
-function resourceColor(r: { busy: number; capacity: number; failed: boolean } | undefined): { fill: string; label: string } {
+const STATE_COLORS: Record<string, string> = {
+  idle: '#ffffff', busy: '#43a047', failed: '#e53935', inactive: '#bdbdbd', seize: '#1e88e5',
+};
+
+function resourceColor(r: AnimResource | undefined): { fill: string; label: string } {
   if (!r) return { fill: '#ffffff', label: 'idle' };
+  if (r.state && r.stateKind && STATE_COLORS[r.stateKind]) return { fill: STATE_COLORS[r.stateKind], label: r.stateKind };
   if (r.failed) return { fill: '#e53935', label: 'failed' };
   if (r.capacity === 0) return { fill: '#bdbdbd', label: 'inactive' };
   if (r.busy > 0) return { fill: '#43a047', label: 'busy' };
@@ -208,9 +213,10 @@ export default function AnimationLayer() {
             const y = n.position.y + sz.height + 4;
             const cap = st ? (Number.isFinite(st.capacity) ? st.capacity : '∞') : '?';
             return (
-              <g key={`r-${n.id}-${k}`} data-testid={`resource-${r.resourceName}`} data-state={c.label}>
+              <g key={`r-${n.id}-${k}`} data-testid={`resource-${r.resourceName}`} data-state={c.label} data-named-state={st?.state}>
                 <rect x={x} y={y} width={12} height={10} fill={c.fill} stroke="#333" strokeWidth={0.8} />
                 <text x={x + 15} y={y + 8} fontSize={8} fill="#222">{r.resourceName} {st ? `${st.busy}/${cap}` : ''}</text>
+                {st?.state && <text x={x} y={y + 19} fontSize={7.5} fill="#333" fontStyle="italic">{st.state}</text>}
               </g>
             );
           });

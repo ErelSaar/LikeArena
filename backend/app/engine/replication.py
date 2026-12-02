@@ -16,7 +16,8 @@ from .engine import Replication
 from .model import ModelError, compile_model
 from .statistics import summarize
 
-CATEGORIES = ('system', 'entities', 'processes', 'queues', 'resources', 'transporters', 'conveyors', 'tallies', 'counters', 'variables')
+CATEGORIES = ('system', 'entities', 'processes', 'queues', 'resources', 'transporters', 'conveyors', 'tallies', 'counters',
+              'variables', 'frequencies')
 HISTOGRAM_BINS = 20
 MAX_DISTINCT_VALUES = 40
 

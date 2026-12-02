@@ -89,6 +89,7 @@ const modelSchema = z.object({
     segments: z.array(namedRow).optional(),
     files: z.array(namedRow).optional(),
     failures: z.array(namedRow).optional(),
+    stateSets: z.array(namedRow).optional(),
   }).optional(),
 });
 
@@ -112,6 +113,7 @@ const DATA_ROW_DEFAULTS: { [K in keyof DataModules]: () => DataModules[K][number
   segments: () => ({ name: '', beginningStation: '', entries: [] }),
   files: () => ({ name: '', content: '', delimiter: 'Comma', skipHeader: false, endOfFile: 'Dispose' }),
   failures: () => ({ name: '', type: 'Time', count: '', upTime: '', upTimeUnits: 'Hours', downTime: '', downTimeUnits: 'Minutes' }),
+  stateSets: () => ({ name: '', states: [] }),
 };
 
 function formatZodError(error: z.ZodError): string {
